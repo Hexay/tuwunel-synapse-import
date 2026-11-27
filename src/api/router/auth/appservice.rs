@@ -1,8 +1,30 @@
+use axum::extract::FromRequestParts;
 use ruma::{OwnedDeviceId, OwnedUserId};
 use tuwunel_core::{Err, Result, err};
-use tuwunel_service::{Services, appservice::RegistrationInfo};
+use tuwunel_service::{
+	Services,
+	appservice::{RegistrationInfo, ip_allowed},
+};
 
-use super::{Auth, Request};
+use super::{Auth, Request, Token};
+use crate::router::ClientIp;
+
+/// Synapse's `ip_range_whitelist`: from elsewhere the as_token is unknown, as
+/// Synapse answers.
+pub(super) async fn appservice_ip_check(request: &mut Request, token: Token) -> Token {
+	let Token::Appservice(info) = &token else {
+		return token;
+	};
+
+	let Some(whitelist) = info.ip_range_whitelist.clone() else {
+		return token;
+	};
+
+	match ClientIp::from_request_parts(&mut request.parts, &()).await {
+		| Ok(ClientIp(ip)) if ip_allowed(Some(&*whitelist), ip) => token,
+		| _ => Token::Invalid,
+	}
+}
 
 pub(super) async fn auth_appservice(
 	services: &Services,

@@ -31,6 +31,7 @@
     - [Kubernetes](deploying/kubernetes.md)
     - [Security profiles and limits](deploying/container-security.md)
   - [Migrating from Synapse](deploying/migrating-from-synapse.md)
+  - [Rolling back to Synapse](deploying/rolling-back-to-synapse.md)
 
 # Operation
 

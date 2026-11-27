@@ -32,8 +32,9 @@ Configure Tuwunel as you would for a new server, plus these settings:
 | `federation.signing_key_path` | Synapse's `signing_key_path`, so other servers keep trusting this one |
 | `authentication.imported_bcrypt_pepper` | Synapse's `password_config.pepper`, if it had one. With MAS: the secret of MAS's `bcrypt` password scheme, if any |
 | `authentication.imported_argon2_secret` | With MAS only: the secret of MAS's `argon2id` password scheme, if it had one |
-| `[global.smtp]` | If users had email notifications: without SMTP their email pushers are left out and named in the report |
-| `[[global.identity_provider]]` | One per single sign-on provider users logged in with (Synapse's `oidc_providers`, or MAS's `upstream_oauth2.providers`), with the same `issuer_url` |
+| `[[global.identity_provider]]` | One per single sign-on provider users logged in with (Synapse's `oidc_providers`, or MAS's `upstream_oauth2.providers`), with the same `issuer_url`. Where Synapse's `user_mapping_provider` set `subject_claim` (GitHub's preset uses `id`), set the same `subject_claim` here, or those links are reported and not kept. A `subject_template` or a custom mapping module can't be matched |
+| `[global.ldap]` | If Synapse authenticated with `matrix-synapse-ldap3`: its users have no password in Synapse, and log in again through Tuwunel's LDAP, which finds their accounts by localpart. The report names every Synapse module, none of which Tuwunel runs |
+| `[global.smtp]` | If users bound email addresses or had email notifications: password reset by email needs it, and without it their email pushers are left out and named in the report |
 | `well_known.client` and `oidc_native_auth = true` | With MAS: Tuwunel's own OAuth server takes over MAS's sessions and clients. See [OIDC Authorization](../authentication/oidc-server.md) |
 
 Imported password hashes are re-hashed with Tuwunel's own scheme at each
@@ -52,6 +53,14 @@ Copy or mount Synapse's media store and any appservice registration files
 where `homeserver.yaml` says they are, or edit a copy of `homeserver.yaml` to
 point at them. Relative paths in it are read from the directory the import
 runs in, as Synapse reads them from its own working directory.
+
+Appservice registrations are stored as written. Tuwunel honours their
+`ip_range_whitelist`: from any other address the `as_token` is unknown, as in
+Synapse. It reads the client's address as its `ip_source` setting says; behind
+a reverse proxy, set `ip_source` so a client can't claim an allowed address in
+a forwarding header. The unstable `de.sorunome.msc2409.push_ephemeral` key of
+older bridges counts as `receive_ephemeral`, so they keep getting typing,
+receipts and presence.
 
 ## 2. Rehearse
 
@@ -117,7 +126,9 @@ during the cutover, and Tuwunel keeps the signing keys Synapse had fetched
 from them, so their past events still verify while one of them is offline.
 
 Keep Synapse's database until you are satisfied. Going back means starting
-Synapse on it again; anything sent to Tuwunel in between is lost to it.
+Synapse on it again, after the steps in
+[Rolling back to Synapse](rolling-back-to-synapse.md): anything sent to Tuwunel
+in between is lost to it, and some sessions and encryption keys need care.
 
 Clients open across the cutover carry on. Their next `/sync` sends Synapse's
 `since` token, which Tuwunel can't read, so it answers with a full sync from
@@ -166,7 +177,7 @@ history.
 The summary goes to the log; `--import-verify-report verify.json` also
 writes it as JSON, with a `verify.txt` summary beside it. Each domain shows
 its counts on both sides, what matched, and what was excused: rows the
-import reports as not imported (a guest account, an event Tuwunel can't
+import reports as not imported (a malformed row, an event Tuwunel can't
 store, a quarantined file) are excused rather than counted missing. Every
 mismatch is listed with what it concerns, and any mismatch makes the run
 exit with an error.
@@ -212,11 +223,18 @@ The report lists each of these it finds:
 
 - Events Tuwunel can't store: old-room events with floats in their content,
   and rooms on a version Tuwunel doesn't support.
-- Phone numbers (Tuwunel binds email only), shadow bans, per-user rate limit
-  overrides, and event, room and user reports.
+- Phone numbers (Tuwunel binds email only), per-user rate limit overrides,
+  and event, room and user reports.
 - Email pushers Tuwunel can't mail, for want of SMTP or because the address
   isn't on the account. Imported notifications are never mailed: a pusher
   mails only what arrives after its first start.
+- Restrictions Tuwunel has no exact equivalent for, mapped to the closest one:
+  a shadow-banned user is suspended (they can read, but their sends fail
+  visibly), and a user awaiting registration approval is locked until an
+  admin unlocks them.
+- Guests, the server-notices user (Tuwunel sends no server notices) and local
+  room members without an account: each becomes a deactivated account, counted
+  as `reserved`, so nobody can register the name and inherit its messages.
 - To-device messages Synapse hadn't yet delivered to other servers, and
   deactivations it hadn't finished, whose users may still be in rooms.
 - Synapse's cache of remote users' devices (`device_lists_remote_cache`),
@@ -250,7 +268,8 @@ The report lists each of these it finds:
   from the client-credentials grant, and OAuth clients with a client secret
   (Tuwunel serves public clients only; they register again).
 - Single sign-on links whose provider has no matching `identity_provider`,
-  or whose external ID wasn't the provider's `sub` claim.
+  or whose external ID came from a claim that provider's `subject_claim`
+  doesn't name.
 - Rows Synapse stored malformed, each named in the report.
 
 Unread counts come across as Synapse last computed them, but not the unread

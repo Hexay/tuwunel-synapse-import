@@ -39,6 +39,7 @@ use tuwunel_service::{Services, appservice::RegistrationInfo};
 
 pub(super) use self::dispatch::{AuthDispatch, Scheme};
 pub use self::uiaa::auth_uiaa;
+use self::appservice::appservice_ip_check;
 use super::request::Request;
 
 pub(super) enum Token {
@@ -82,6 +83,7 @@ pub(super) async fn auth<A: AuthDispatch>(
 		| token => token,
 	};
 
+	let token = appservice_ip_check(request, token).await;
 	if A::SCHEME == Scheme::None {
 		check_auth_still_required(services, &token, route)?;
 	}

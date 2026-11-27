@@ -300,7 +300,7 @@ pub async fn request_userinfo(
 
 	self.request((Some(provider), Some(session)), Method::GET, url, Option::<Query>::None)
 		.await
-		.and_then(|value| serde_json::from_value(value).map_err(Into::into))
+		.and_then(|value| UserInfo::from_response(provider, value))
 		.log_err()
 }
 
@@ -324,7 +324,7 @@ pub async fn request_tokeninfo(
 
 	self.request((Some(provider), Some(session)), Method::GET, url, Option::<Query>::None)
 		.await
-		.and_then(|value| serde_json::from_value(value).map_err(Into::into))
+		.and_then(|value| UserInfo::from_response(provider, value))
 		.log_err()
 }
 

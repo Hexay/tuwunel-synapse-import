@@ -39,11 +39,17 @@ pub fn exec_if_requested(server: &Arc<Server>, runtime: &Runtime, args: &Args) -
 		remove_dry_run_database(database_path)?;
 	}
 
-	// args.rs opens the database read-only for --import-verify-only.
-	let importing = !args.import_verify_only;
+	// args.rs opens the database read-only for --import-verify-only and --import-rollback-report.
+	let rollback_report = args.import_rollback_report.as_deref();
+	let importing = !args.import_verify_only && rollback_report.is_none();
 	let verifying = args.import_verify || args.import_verify_only;
 	let outcome = runtime.block_on(async {
 		let services = async_start(server).await?;
+		let assessed = match rollback_report {
+			| Some(_) => Some(synapse_import::rollback::rollback(&services, &import).await),
+			| None => None,
+		};
+
 		let imported = match importing {
 			| true => synapse_import::import(&services, &import)
 				.await
@@ -68,14 +74,18 @@ pub fn exec_if_requested(server: &Arc<Server>, runtime: &Runtime, args: &Args) -
 		async_run(server).await?;
 		async_stop(server).await?;
 
-		Ok::<_, Error>((imported?, verified.transpose()?))
+		Ok::<_, Error>((imported?, verified.transpose()?, assessed.transpose()?))
 	});
 
 	if args.import_dry_run {
 		remove_dry_run_database(database_path)?;
 	}
 
-	let (report, verification) = outcome?;
+	let (report, verification, rollback) = outcome?;
+	if let (Some(rollback), Some(path)) = (&rollback, rollback_report) {
+		rollback.write(path)?;
+	}
+
 	if let (Some(report), Some(path)) = (&report, &args.import_report) {
 		report.write_json(path)?;
 	}

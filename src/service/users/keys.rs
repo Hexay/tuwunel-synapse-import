@@ -1,4 +1,9 @@
-use std::{collections::BTreeMap, mem, ops::Deref, sync::Arc};
+use std::{
+	collections::{BTreeMap, BTreeSet},
+	mem,
+	ops::Deref,
+	sync::Arc,
+};
 
 use futures::{
 	Stream, StreamExt, TryFutureExt, TryStreamExt,
@@ -427,6 +432,23 @@ pub async fn count_one_time_keys(
 	}
 
 	complete_one_time_key_counts(algorithm_counts)
+}
+
+/// The `algorithm:key_id` of every one-time key a device still holds, read
+/// only (unlike [`Self::count_one_time_keys`], which prunes).
+#[implement(super::Service)]
+pub async fn one_time_key_ids(&self, user_id: &UserId, device_id: &DeviceId) -> BTreeSet<String> {
+	let Some(otk) = self.db.onetimekeyid4225_otk.as_ref() else {
+		return BTreeSet::new();
+	};
+
+	otk.keys_prefix(&(user_id, device_id, Interfix))
+		.ignore_err()
+		.ready_fold(BTreeSet::new(), |mut ids, (.., id): OtkRowKey<'_>| {
+			ids.insert(id.to_string());
+			ids
+		})
+		.await
 }
 
 /// Keep zero-count algorithms visible to clients after an OTK pool is drained.

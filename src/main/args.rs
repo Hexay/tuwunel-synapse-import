@@ -199,6 +199,23 @@ pub struct Args {
 	pub import_verify_only: bool,
 
 	#[cfg(feature = "synapse_import")]
+	/// Before going back to Synapse after tuwunel has served: open this
+	/// database read-only, write what a rollback breaks to this file as JSON,
+	/// and beside it as .sql what to apply to Synapse's database first.
+	#[arg(
+		long,
+		requires = "import_synapse",
+		conflicts_with_all = [
+			"import_dry_run",
+			"import_resume",
+			"import_report",
+			"import_verify",
+			"import_verify_only",
+		],
+	)]
+	pub import_rollback_report: Option<PathBuf>,
+
+	#[cfg(feature = "synapse_import")]
 	/// Write the verification to this file as JSON, and its summary beside it
 	/// as .txt.
 	#[arg(long, requires = "import_synapse")]
@@ -569,7 +586,7 @@ pub fn update(mut config: Figment, args: &Args) -> Result<Figment> {
 	}
 
 	#[cfg(feature = "synapse_import")]
-	let verify_only = args.import_verify_only;
+	let verify_only = args.import_verify_only || args.import_rollback_report.is_some();
 	#[cfg(not(feature = "synapse_import"))]
 	let verify_only = false;
 

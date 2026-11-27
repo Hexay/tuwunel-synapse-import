@@ -1876,6 +1876,13 @@ pub struct IdentityProvider {
 	#[serde(default)]
 	pub userid_claims: BTreeSet<String>,
 
+	/// The userinfo claim that identifies an account at this provider, in
+	/// place of `sub`. A number is compared as its decimal string. Set it to
+	/// keep the links of a server that keyed identities by another claim,
+	/// such as Synapse's GitHub preset (`subject_claim: id`). Changing it on a
+	/// provider already in use detaches every existing link.
+	pub subject_claim: Option<String>,
+
 	/// Whether userinfo claims may grant access to an existing matching account.
 	///
 	/// By default we skip a claim naming an existing user and register the first

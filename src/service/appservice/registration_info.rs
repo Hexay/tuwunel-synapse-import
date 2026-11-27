@@ -1,3 +1,6 @@
+use std::sync::Arc;
+
+use ipnet::IpNet;
 use ruma::{OwnedUserId, ServerName, UserId, api::appservice::Registration};
 use tuwunel_core::{Err, Result, err, implement, utils::url::strip_trailing_slash};
 use url::Url;
@@ -31,6 +34,8 @@ pub struct RegistrationInfo {
 	pub proxy_prefix: Option<&'static str>,
 
 	pub registration: Registration,
+	/// Synapse's `ip_range_whitelist`; `None` allows any address.
+	pub ip_range_whitelist: Option<Arc<[IpNet]>>,
 }
 
 impl RegistrationInfo {
@@ -58,6 +63,7 @@ impl RegistrationInfo {
 			proxy_prefix: proxy_claim(&registration).unwrap_or_default(),
 
 			registration,
+			ip_range_whitelist: None,
 		})
 	}
 

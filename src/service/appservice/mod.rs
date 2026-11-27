@@ -1,4 +1,5 @@
 mod append;
+mod ip_range;
 mod namespace_regex;
 mod ping;
 pub mod proxy;
@@ -34,6 +35,7 @@ use tuwunel_core::{
 use tuwunel_database::Map;
 
 pub use self::{
+	ip_range::allows as ip_allowed,
 	namespace_regex::NamespaceRegex,
 	registration_info::{IS_JOINED_SCOPE, PROXY_PREFIXES, RegistrationInfo, proxy_claim},
 };
@@ -140,15 +142,26 @@ impl Service {
 				}
 
 				let bytes = fs::read(path)?;
-				let registration: Registration = from_yaml(&bytes)?;
-
-				self.load_appservice(registration).await?;
+				self.load_appservice_yaml(&bytes).await?;
 			}
 		}
 
-		self.iter_db_ids()
-			.try_for_each(|registration| self.load_appservice(registration))
+		let ids: Vec<String> = self
+			.db
+			.id_appserviceregistrations
+			.keys()
+			.map_ok(|id: &str| id.to_owned())
+			.try_collect()
 			.await?;
+
+		for id in ids {
+			let yaml = self
+				.db
+				.id_appserviceregistrations
+				.get(id.as_str())
+				.await?;
+			self.load_appservice_yaml(&yaml).await?;
+		}
 
 		Ok(())
 	}
@@ -160,8 +173,12 @@ impl Service {
 	/// ignored, so a registration written for a later release still loads; so
 	/// is an invalid proxy claim, or one an earlier registration holds.
 	pub async fn load_appservice(&self, registration: Registration) -> Result {
-		let registration_info =
-			RegistrationInfo::new(registration, self.services.globals.server_name())?;
+		let info = RegistrationInfo::new(registration, self.services.globals.server_name())?;
+
+		self.load_registration_info(info).await
+	}
+
+	async fn load_registration_info(&self, registration_info: RegistrationInfo) -> Result {
 
 		let id = registration_info.registration.id.clone();
 
@@ -204,14 +221,21 @@ impl Service {
 	/// and collide. A scope this server does not know is refused too, as is an
 	/// invalid proxy claim or one another appservice holds.
 	pub async fn register_appservice(&self, registration: Registration) -> Result {
+		let yaml = to_yaml(&registration)?;
+		let info = RegistrationInfo::new(registration, self.services.globals.server_name())?;
+
+		self.register_registration_info(info, yaml).await
+	}
+
+	/// Registers `registration_info`, persisting `yaml` as its registration.
+	async fn register_registration_info(
+		&self,
+		registration_info: RegistrationInfo,
+		yaml: String,
+	) -> Result {
 		self.loaded().await;
 
-		let id = registration.id.clone();
-
-		let yaml = to_yaml(&registration)?;
-
-		let registration_info =
-			RegistrationInfo::new(registration, self.services.globals.server_name())?;
+		let id = registration_info.registration.id.clone();
 
 		if let Some(scope) = registration_info.unknown_scope() {
 			return Err!("Unknown scope {scope:?} in appservice {id}");
