@@ -12,7 +12,7 @@ MAS's database and config too. Synapse's databases are only read.
 
 ## Requirements
 
-- Synapse 1.100 to 1.163 (database schema 84 to 94). Upgrade an older Synapse
+- Synapse 1.100 to 1.164 (database schema 84 to 95). Upgrade an older Synapse
   first, and let it finish its background updates.
 - Synapse's database, on PostgreSQL or SQLite. A PostgreSQL connection is
   not encrypted, so run the import on the database host or over a trusted
