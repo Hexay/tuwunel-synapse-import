@@ -28,11 +28,12 @@ pub(super) async fn import(services: &Services, source: &Source, report: &mut Re
 		.column_or("delayed_events", "sticky_duration_ms", "NULL::bigint")
 		.await?;
 
+	let content = content_as_text(source).await?;
 	let rows = source
 		.rows(
 			&format!(
 				"SELECT delay_id, user_localpart, delay, send_ts, room_id, event_type, \
-				 state_key, origin_server_ts, content, {sticky} FROM delayed_events WHERE NOT \
+				 state_key, origin_server_ts, {content}, {sticky} FROM delayed_events WHERE NOT \
 				 is_processed ORDER BY send_ts, delay_id"
 			),
 			&[],
@@ -59,6 +60,22 @@ pub(super) async fn import(services: &Services, source: &Source, report: &mut Re
 	}
 
 	Ok(())
+}
+
+/// `content`, which Synapse stored as bytea until it became text (by 1.147).
+async fn content_as_text(source: &Source) -> Result<&'static str> {
+	let rows = source
+		.rows(
+			"SELECT data_type FROM information_schema.columns WHERE table_schema = \
+			 current_schema() AND table_name = 'delayed_events' AND column_name = 'content'",
+			&[],
+		)
+		.await?;
+
+	Ok(match rows.first().map(|row| row.get::<_, &str>(0)) {
+		| Some("bytea") => "convert_from(content, 'UTF8')",
+		| _ => "content",
+	})
 }
 
 fn event(row: &Row, server_name: &ServerName) -> Result<Event> {
