@@ -36,8 +36,9 @@ impl Declared {
 	/// What `value` is instead, if this column can't hold it.
 	fn mismatch(self, value: &Value) -> Option<&'static str> {
 		match (self, value) {
-			| (_, Value::Null) | (Self::Any, _) | (Self::Integer, Value::Int(_) | Value::Bool(_)) =>
-				None,
+			| (_, Value::Null)
+			| (Self::Any, _)
+			| (Self::Integer, Value::Int(_) | Value::Bool(_))
 			| (Self::Text, Value::Text(_)) => None,
 			| (Self::Text, Value::Bytes(bytes)) if std::str::from_utf8(bytes).is_ok() => None,
 			| (Self::Text, Value::Bytes(_)) => Some("bytes that aren't UTF-8"),

@@ -15,13 +15,12 @@ pub(super) fn placeholders(sql: &str) -> String {
 		match quote {
 			// A doubled quote closes and reopens, which reads the same.
 			| Some(open) if c == open => quote = None,
-			| Some(_) => {},
 			| None if c == '\'' || c == '"' => quote = Some(c),
 			| None if c == '$' && chars.peek().is_some_and(char::is_ascii_digit) => {
 				out.push('?');
 				continue;
 			},
-			| None => {},
+			| Some(_) | None => {},
 		}
 
 		out.push(c);
