@@ -1,6 +1,6 @@
 ---
 source: src/main/tests/media_federation.rs
-assertion_line: 127
+assertion_line: 123
 description: Federation thumbnail baseline
 ---
 fed     still_1x1.png         16x16   scale anim=absent -> 200 image/png                Png 1x1 f1             inline
@@ -105,24 +105,24 @@ fed     still_1000x800.png    96x96   scale anim=false  -> 200 image/png        
 v1      still_1000x800.png    96x96   scale anim=false  -> 200 image/png                Png 96x96 f1           inline; filename=thumbnail.png
 fed     still_1000x800.png    96x96   scale anim=true   -> 200 image/png                Png 96x96 f1           inline; filename=thumbnail.png
 v1      still_1000x800.png    96x96   scale anim=true   -> 200 image/png                Png 96x96 f1           inline; filename=thumbnail.png
-fed     still_1000x800.png   320x240  scale anim=absent -> 200 image/png                Png 320x256 f1         inline; filename=thumbnail.png
-v1      still_1000x800.png   320x240  scale anim=absent -> 200 image/png                Png 320x256 f1         inline; filename=thumbnail.png
-fed     still_1000x800.png   320x240  scale anim=false  -> 200 image/png                Png 320x256 f1         inline; filename=thumbnail.png
-v1      still_1000x800.png   320x240  scale anim=false  -> 200 image/png                Png 320x256 f1         inline; filename=thumbnail.png
-fed     still_1000x800.png   320x240  scale anim=true   -> 200 image/png                Png 320x256 f1         inline; filename=thumbnail.png
-v1      still_1000x800.png   320x240  scale anim=true   -> 200 image/png                Png 320x256 f1         inline; filename=thumbnail.png
-fed     still_1000x800.png   640x480  scale anim=absent -> 200 image/png                Png 640x512 f1         inline; filename=thumbnail.png
-v1      still_1000x800.png   640x480  scale anim=absent -> 200 image/png                Png 640x512 f1         inline; filename=thumbnail.png
-fed     still_1000x800.png   640x480  scale anim=false  -> 200 image/png                Png 640x512 f1         inline; filename=thumbnail.png
-v1      still_1000x800.png   640x480  scale anim=false  -> 200 image/png                Png 640x512 f1         inline; filename=thumbnail.png
-fed     still_1000x800.png   640x480  scale anim=true   -> 200 image/png                Png 640x512 f1         inline; filename=thumbnail.png
-v1      still_1000x800.png   640x480  scale anim=true   -> 200 image/png                Png 640x512 f1         inline; filename=thumbnail.png
-fed     still_1000x800.png   800x600  scale anim=absent -> 200 image/png                Png 800x640 f1         inline; filename=thumbnail.png
-v1      still_1000x800.png   800x600  scale anim=absent -> 200 image/png                Png 800x640 f1         inline; filename=thumbnail.png
-fed     still_1000x800.png   800x600  scale anim=false  -> 200 image/png                Png 800x640 f1         inline; filename=thumbnail.png
-v1      still_1000x800.png   800x600  scale anim=false  -> 200 image/png                Png 800x640 f1         inline; filename=thumbnail.png
-fed     still_1000x800.png   800x600  scale anim=true   -> 200 image/png                Png 800x640 f1         inline; filename=thumbnail.png
-v1      still_1000x800.png   800x600  scale anim=true   -> 200 image/png                Png 800x640 f1         inline; filename=thumbnail.png
+fed     still_1000x800.png   320x240  scale anim=absent -> 200 image/png                Png 300x240 f1         inline; filename=thumbnail.png
+v1      still_1000x800.png   320x240  scale anim=absent -> 200 image/png                Png 300x240 f1         inline; filename=thumbnail.png
+fed     still_1000x800.png   320x240  scale anim=false  -> 200 image/png                Png 300x240 f1         inline; filename=thumbnail.png
+v1      still_1000x800.png   320x240  scale anim=false  -> 200 image/png                Png 300x240 f1         inline; filename=thumbnail.png
+fed     still_1000x800.png   320x240  scale anim=true   -> 200 image/png                Png 300x240 f1         inline; filename=thumbnail.png
+v1      still_1000x800.png   320x240  scale anim=true   -> 200 image/png                Png 300x240 f1         inline; filename=thumbnail.png
+fed     still_1000x800.png   640x480  scale anim=absent -> 200 image/png                Png 600x480 f1         inline; filename=thumbnail.png
+v1      still_1000x800.png   640x480  scale anim=absent -> 200 image/png                Png 600x480 f1         inline; filename=thumbnail.png
+fed     still_1000x800.png   640x480  scale anim=false  -> 200 image/png                Png 600x480 f1         inline; filename=thumbnail.png
+v1      still_1000x800.png   640x480  scale anim=false  -> 200 image/png                Png 600x480 f1         inline; filename=thumbnail.png
+fed     still_1000x800.png   640x480  scale anim=true   -> 200 image/png                Png 600x480 f1         inline; filename=thumbnail.png
+v1      still_1000x800.png   640x480  scale anim=true   -> 200 image/png                Png 600x480 f1         inline; filename=thumbnail.png
+fed     still_1000x800.png   800x600  scale anim=absent -> 200 image/png                Png 750x600 f1         inline; filename=thumbnail.png
+v1      still_1000x800.png   800x600  scale anim=absent -> 200 image/png                Png 750x600 f1         inline; filename=thumbnail.png
+fed     still_1000x800.png   800x600  scale anim=false  -> 200 image/png                Png 750x600 f1         inline; filename=thumbnail.png
+v1      still_1000x800.png   800x600  scale anim=false  -> 200 image/png                Png 750x600 f1         inline; filename=thumbnail.png
+fed     still_1000x800.png   800x600  scale anim=true   -> 200 image/png                Png 750x600 f1         inline; filename=thumbnail.png
+v1      still_1000x800.png   800x600  scale anim=true   -> 200 image/png                Png 750x600 f1         inline; filename=thumbnail.png
 fed     still_1000x800.png  1024x768  scale anim=absent -> 200 image/png                Png 1000x800 f1        inline
 v1      still_1000x800.png  1024x768  scale anim=absent -> 200 image/png                Png 1000x800 f1        inline
 fed     still_1000x800.png  1024x768  scale anim=false  -> 200 image/png                Png 1000x800 f1        inline
@@ -231,24 +231,24 @@ fed     still_1000x800.webp   96x96   scale anim=false  -> 200 image/png        
 v1      still_1000x800.webp   96x96   scale anim=false  -> 200 image/png                Png 96x96 f1           inline; filename=thumbnail.png
 fed     still_1000x800.webp   96x96   scale anim=true   -> 200 image/png                Png 96x96 f1           inline; filename=thumbnail.png
 v1      still_1000x800.webp   96x96   scale anim=true   -> 200 image/png                Png 96x96 f1           inline; filename=thumbnail.png
-fed     still_1000x800.webp  320x240  scale anim=absent -> 200 image/png                Png 320x256 f1         inline; filename=thumbnail.png
-v1      still_1000x800.webp  320x240  scale anim=absent -> 200 image/png                Png 320x256 f1         inline; filename=thumbnail.png
-fed     still_1000x800.webp  320x240  scale anim=false  -> 200 image/png                Png 320x256 f1         inline; filename=thumbnail.png
-v1      still_1000x800.webp  320x240  scale anim=false  -> 200 image/png                Png 320x256 f1         inline; filename=thumbnail.png
-fed     still_1000x800.webp  320x240  scale anim=true   -> 200 image/png                Png 320x256 f1         inline; filename=thumbnail.png
-v1      still_1000x800.webp  320x240  scale anim=true   -> 200 image/png                Png 320x256 f1         inline; filename=thumbnail.png
-fed     still_1000x800.webp  640x480  scale anim=absent -> 200 image/png                Png 640x512 f1         inline; filename=thumbnail.png
-v1      still_1000x800.webp  640x480  scale anim=absent -> 200 image/png                Png 640x512 f1         inline; filename=thumbnail.png
-fed     still_1000x800.webp  640x480  scale anim=false  -> 200 image/png                Png 640x512 f1         inline; filename=thumbnail.png
-v1      still_1000x800.webp  640x480  scale anim=false  -> 200 image/png                Png 640x512 f1         inline; filename=thumbnail.png
-fed     still_1000x800.webp  640x480  scale anim=true   -> 200 image/png                Png 640x512 f1         inline; filename=thumbnail.png
-v1      still_1000x800.webp  640x480  scale anim=true   -> 200 image/png                Png 640x512 f1         inline; filename=thumbnail.png
-fed     still_1000x800.webp  800x600  scale anim=absent -> 200 image/png                Png 800x640 f1         inline; filename=thumbnail.png
-v1      still_1000x800.webp  800x600  scale anim=absent -> 200 image/png                Png 800x640 f1         inline; filename=thumbnail.png
-fed     still_1000x800.webp  800x600  scale anim=false  -> 200 image/png                Png 800x640 f1         inline; filename=thumbnail.png
-v1      still_1000x800.webp  800x600  scale anim=false  -> 200 image/png                Png 800x640 f1         inline; filename=thumbnail.png
-fed     still_1000x800.webp  800x600  scale anim=true   -> 200 image/png                Png 800x640 f1         inline; filename=thumbnail.png
-v1      still_1000x800.webp  800x600  scale anim=true   -> 200 image/png                Png 800x640 f1         inline; filename=thumbnail.png
+fed     still_1000x800.webp  320x240  scale anim=absent -> 200 image/png                Png 300x240 f1         inline; filename=thumbnail.png
+v1      still_1000x800.webp  320x240  scale anim=absent -> 200 image/png                Png 300x240 f1         inline; filename=thumbnail.png
+fed     still_1000x800.webp  320x240  scale anim=false  -> 200 image/png                Png 300x240 f1         inline; filename=thumbnail.png
+v1      still_1000x800.webp  320x240  scale anim=false  -> 200 image/png                Png 300x240 f1         inline; filename=thumbnail.png
+fed     still_1000x800.webp  320x240  scale anim=true   -> 200 image/png                Png 300x240 f1         inline; filename=thumbnail.png
+v1      still_1000x800.webp  320x240  scale anim=true   -> 200 image/png                Png 300x240 f1         inline; filename=thumbnail.png
+fed     still_1000x800.webp  640x480  scale anim=absent -> 200 image/png                Png 600x480 f1         inline; filename=thumbnail.png
+v1      still_1000x800.webp  640x480  scale anim=absent -> 200 image/png                Png 600x480 f1         inline; filename=thumbnail.png
+fed     still_1000x800.webp  640x480  scale anim=false  -> 200 image/png                Png 600x480 f1         inline; filename=thumbnail.png
+v1      still_1000x800.webp  640x480  scale anim=false  -> 200 image/png                Png 600x480 f1         inline; filename=thumbnail.png
+fed     still_1000x800.webp  640x480  scale anim=true   -> 200 image/png                Png 600x480 f1         inline; filename=thumbnail.png
+v1      still_1000x800.webp  640x480  scale anim=true   -> 200 image/png                Png 600x480 f1         inline; filename=thumbnail.png
+fed     still_1000x800.webp  800x600  scale anim=absent -> 200 image/png                Png 750x600 f1         inline; filename=thumbnail.png
+v1      still_1000x800.webp  800x600  scale anim=absent -> 200 image/png                Png 750x600 f1         inline; filename=thumbnail.png
+fed     still_1000x800.webp  800x600  scale anim=false  -> 200 image/png                Png 750x600 f1         inline; filename=thumbnail.png
+v1      still_1000x800.webp  800x600  scale anim=false  -> 200 image/png                Png 750x600 f1         inline; filename=thumbnail.png
+fed     still_1000x800.webp  800x600  scale anim=true   -> 200 image/png                Png 750x600 f1         inline; filename=thumbnail.png
+v1      still_1000x800.webp  800x600  scale anim=true   -> 200 image/png                Png 750x600 f1         inline; filename=thumbnail.png
 fed     still_1000x800.webp 1024x768  scale anim=absent -> 200 image/webp               WebP 1000x800 f1       inline
 v1      still_1000x800.webp 1024x768  scale anim=absent -> 200 image/webp               WebP 1000x800 f1       inline
 fed     still_1000x800.webp 1024x768  scale anim=false  -> 200 image/webp               WebP 1000x800 f1       inline
@@ -357,24 +357,24 @@ fed     anim_1000x800.gif     96x96   scale anim=false  -> 200 image/png        
 v1      anim_1000x800.gif     96x96   scale anim=false  -> 200 image/png                Png 96x96 f1           inline; filename=thumbnail.png
 fed     anim_1000x800.gif     96x96   scale anim=true   -> 200 image/gif                Gif 96x96 f3           inline; filename=thumbnail.gif
 v1      anim_1000x800.gif     96x96   scale anim=true   -> 200 image/gif                Gif 96x96 f3           inline; filename=thumbnail.gif
-fed     anim_1000x800.gif    320x240  scale anim=absent -> 200 image/png                Png 320x256 f1         inline; filename=thumbnail.png
-v1      anim_1000x800.gif    320x240  scale anim=absent -> 200 image/png                Png 320x256 f1         inline; filename=thumbnail.png
-fed     anim_1000x800.gif    320x240  scale anim=false  -> 200 image/png                Png 320x256 f1         inline; filename=thumbnail.png
-v1      anim_1000x800.gif    320x240  scale anim=false  -> 200 image/png                Png 320x256 f1         inline; filename=thumbnail.png
-fed     anim_1000x800.gif    320x240  scale anim=true   -> 200 image/gif                Gif 320x256 f3         inline; filename=thumbnail.gif
-v1      anim_1000x800.gif    320x240  scale anim=true   -> 200 image/gif                Gif 320x256 f3         inline; filename=thumbnail.gif
-fed     anim_1000x800.gif    640x480  scale anim=absent -> 200 image/png                Png 640x512 f1         inline; filename=thumbnail.png
-v1      anim_1000x800.gif    640x480  scale anim=absent -> 200 image/png                Png 640x512 f1         inline; filename=thumbnail.png
-fed     anim_1000x800.gif    640x480  scale anim=false  -> 200 image/png                Png 640x512 f1         inline; filename=thumbnail.png
-v1      anim_1000x800.gif    640x480  scale anim=false  -> 200 image/png                Png 640x512 f1         inline; filename=thumbnail.png
-fed     anim_1000x800.gif    640x480  scale anim=true   -> 200 image/gif                Gif 640x512 f3         inline; filename=thumbnail.gif
-v1      anim_1000x800.gif    640x480  scale anim=true   -> 200 image/gif                Gif 640x512 f3         inline; filename=thumbnail.gif
-fed     anim_1000x800.gif    800x600  scale anim=absent -> 200 image/png                Png 800x640 f1         inline; filename=thumbnail.png
-v1      anim_1000x800.gif    800x600  scale anim=absent -> 200 image/png                Png 800x640 f1         inline; filename=thumbnail.png
-fed     anim_1000x800.gif    800x600  scale anim=false  -> 200 image/png                Png 800x640 f1         inline; filename=thumbnail.png
-v1      anim_1000x800.gif    800x600  scale anim=false  -> 200 image/png                Png 800x640 f1         inline; filename=thumbnail.png
-fed     anim_1000x800.gif    800x600  scale anim=true   -> 200 image/gif                Gif 800x640 f3         inline; filename=thumbnail.gif
-v1      anim_1000x800.gif    800x600  scale anim=true   -> 200 image/gif                Gif 800x640 f3         inline; filename=thumbnail.gif
+fed     anim_1000x800.gif    320x240  scale anim=absent -> 200 image/png                Png 300x240 f1         inline; filename=thumbnail.png
+v1      anim_1000x800.gif    320x240  scale anim=absent -> 200 image/png                Png 300x240 f1         inline; filename=thumbnail.png
+fed     anim_1000x800.gif    320x240  scale anim=false  -> 200 image/png                Png 300x240 f1         inline; filename=thumbnail.png
+v1      anim_1000x800.gif    320x240  scale anim=false  -> 200 image/png                Png 300x240 f1         inline; filename=thumbnail.png
+fed     anim_1000x800.gif    320x240  scale anim=true   -> 200 image/gif                Gif 300x240 f3         inline; filename=thumbnail.gif
+v1      anim_1000x800.gif    320x240  scale anim=true   -> 200 image/gif                Gif 300x240 f3         inline; filename=thumbnail.gif
+fed     anim_1000x800.gif    640x480  scale anim=absent -> 200 image/png                Png 600x480 f1         inline; filename=thumbnail.png
+v1      anim_1000x800.gif    640x480  scale anim=absent -> 200 image/png                Png 600x480 f1         inline; filename=thumbnail.png
+fed     anim_1000x800.gif    640x480  scale anim=false  -> 200 image/png                Png 600x480 f1         inline; filename=thumbnail.png
+v1      anim_1000x800.gif    640x480  scale anim=false  -> 200 image/png                Png 600x480 f1         inline; filename=thumbnail.png
+fed     anim_1000x800.gif    640x480  scale anim=true   -> 200 image/gif                Gif 600x480 f3         inline; filename=thumbnail.gif
+v1      anim_1000x800.gif    640x480  scale anim=true   -> 200 image/gif                Gif 600x480 f3         inline; filename=thumbnail.gif
+fed     anim_1000x800.gif    800x600  scale anim=absent -> 200 image/png                Png 750x600 f1         inline; filename=thumbnail.png
+v1      anim_1000x800.gif    800x600  scale anim=absent -> 200 image/png                Png 750x600 f1         inline; filename=thumbnail.png
+fed     anim_1000x800.gif    800x600  scale anim=false  -> 200 image/png                Png 750x600 f1         inline; filename=thumbnail.png
+v1      anim_1000x800.gif    800x600  scale anim=false  -> 200 image/png                Png 750x600 f1         inline; filename=thumbnail.png
+fed     anim_1000x800.gif    800x600  scale anim=true   -> 200 image/gif                Gif 750x600 f3         inline; filename=thumbnail.gif
+v1      anim_1000x800.gif    800x600  scale anim=true   -> 200 image/gif                Gif 750x600 f3         inline; filename=thumbnail.gif
 fed     anim_1000x800.gif   1024x768  scale anim=absent -> 200 image/png                Png 1000x800 f1        inline; filename=thumbnail.png
 v1      anim_1000x800.gif   1024x768  scale anim=absent -> 200 image/png                Png 1000x800 f1        inline; filename=thumbnail.png
 fed     anim_1000x800.gif   1024x768  scale anim=false  -> 200 image/png                Png 1000x800 f1        inline; filename=thumbnail.png
