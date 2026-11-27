@@ -199,14 +199,16 @@ async fn set_current_state(
 		);
 	}
 
+	let state = Arc::new(state);
 	let saved = services
 		.state_compressor
-		.save_state(room_id, Arc::new(state))
+		.save_state(room_id, Arc::clone(&state))
 		.await?;
 
+	// All of it, not saved.added: an outlier member event already in the prior state had no membership recorded.
 	services
 		.state
-		.force_state(room_id, saved.shortstatehash, saved.added, saved.removed, state_lock)
+		.force_state(room_id, saved.shortstatehash, state, saved.removed, state_lock)
 		.await?;
 
 	Ok(dropped)
