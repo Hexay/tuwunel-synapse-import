@@ -95,6 +95,13 @@ connections to Synapse's database. `--import-room-workers N` changes that;
 more helps a server with many rooms when PostgreSQL and the disk have spare
 capacity, and one room's import is never split.
 
+For scale: a 2.6 GB Synapse database (303,000 events in 2,044 rooms, one with
+20,000 members and 200,000 messages, 4.4 million state rows) imported in about
+two and a half minutes on a busy 16-core test machine, peaking at 4 GB of memory;
+verifying it took another minute. The largest room sets both the time and the
+memory, so give the import a few GB more than that on a server with very
+large rooms.
+
 `--import-verify` reads everything again. On a large server, run the import
 without it, copy Tuwunel's database before starting Tuwunel, and run
 `--import-verify-only` on the copy while Tuwunel serves.
