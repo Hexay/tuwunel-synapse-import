@@ -15,7 +15,9 @@ use ruma::{
 };
 use tuwunel_matrix::{Event as _, PduEvent, event::gen_event_id, room_version};
 
-use crate::{config::SynapseConfig, inbox::Message, push_rules, receipts, rooms, source, sso};
+use crate::{
+	appservices, config::SynapseConfig, inbox::Message, push_rules, receipts, rooms, source, sso,
+};
 
 /// An event_json row as `room_version\nroom_id\nevent_id\njson`.
 pub fn event_row(data: &[u8]) {
@@ -186,12 +188,13 @@ pub fn synapse_config(data: &[u8]) {
 		_ = config.delegates_auth();
 		for auth_provider in ["oidc", "oidc-github", "saml"] {
 			if let Some(provider) = config.oidc_provider(auth_provider) {
-				_ = sso::uses_sub_claim(provider);
+				_ = sso::subject_claim(provider);
 			}
 		}
 	}
 
 	_ = serde_yaml::from_str::<Registration>(contents);
+	_ = appservices::stable_keys(contents);
 }
 
 /// One text, read as each of the other JSON columns the importer parses.

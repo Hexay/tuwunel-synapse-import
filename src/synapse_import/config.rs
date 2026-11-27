@@ -30,6 +30,23 @@ pub(super) struct SynapseConfig {
 	#[serde(default)]
 	oidc_providers: Vec<OidcProvider>,
 	oidc_config: Option<OidcProvider>,
+	server_notices: Option<ServerNotices>,
+	/// Python plugins, and their legacy form for password checks.
+	#[serde(default)]
+	pub(super) modules: Vec<Module>,
+	#[serde(default)]
+	pub(super) password_providers: Vec<Module>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct Module {
+	#[serde(default)]
+	pub(super) module: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct ServerNotices {
+	system_mxid_localpart: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -96,6 +113,14 @@ impl SynapseConfig {
 				| "oidc" => auth_provider == "oidc",
 				| idp_id => auth_provider.strip_prefix("oidc-") == Some(idp_id),
 			})
+	}
+
+	/// Synapse sends server notices only when `server_notices` names a user.
+	pub(super) fn server_notices_localpart(&self) -> Option<&str> {
+		self.server_notices
+			.as_ref()?
+			.system_mxid_localpart
+			.as_deref()
 	}
 
 	/// Whether logins are delegated to the Matrix Authentication Service,

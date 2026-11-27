@@ -1,5 +1,9 @@
 //! Users, their password hashes, admin rights and profiles.
 
+mod moderation;
+mod modules;
+pub(super) mod reserve;
+
 use std::collections::HashMap;
 
 use ruma::{OwnedMxcUri, OwnedUserId, UserId, profile::ProfileFieldName};
@@ -8,8 +12,11 @@ use tokio_postgres::Row;
 use tuwunel_core::{Result, err};
 use tuwunel_service::{Services, profile::Propagation, users::PASSWORD_SENTINEL};
 
+pub(super) use self::moderation::Restrictions;
 use super::{
-	Report, failpoint,
+	Report,
+	config::SynapseConfig,
+	failpoint,
 	mas::{self, Mas, users::MasUser},
 	source::{Source, json, user_id},
 };
@@ -25,6 +32,7 @@ pub(super) struct Auth {
 
 pub(super) async fn import(
 	services: &Services,
+	config: &SynapseConfig,
 	source: &Source,
 	mas: Option<&Mas>,
 	report: &mut Report,
@@ -37,10 +45,22 @@ pub(super) async fn import(
 		};
 
 		let auth = auth(&row, &user_id, mas_users.as_ref());
-		import_user(services, &row, &user_id, auth, report).await?;
+		if auth.guest || reserve::is_notices_user(config, &user_id) {
+			reserve::reserve(services, &user_id, report).await?;
+		} else {
+			import_user(services, &row, &user_id, auth, report).await?;
+		}
+
 		failpoint::reached("accounts", report.users).await;
 	}
 
+	if config.server_notices_localpart().is_some() {
+		report
+			.skip("server notices: tuwunel sends none; the notices user is reserved".to_owned());
+	}
+
+	modules::report(services, config, report);
+	reserve::reserve_members(services, source, report).await?;
 	import_profiles(services, source, report).await
 }
 
@@ -111,11 +131,6 @@ async fn import_user(
 	auth: Auth,
 	report: &mut Report,
 ) -> Result {
-	if auth.guest {
-		report.skip(format!("{user_id}: guest accounts aren't imported"));
-		return Ok(());
-	}
-
 	let exists = services.users.exists(user_id).await;
 	if auth.deactivated {
 		if !exists {
@@ -154,44 +169,9 @@ async fn import_user(
 		Report::count(&mut report.admins);
 	}
 
-	import_moderation(services, row, user_id, auth.locked, report);
+	moderation::import(services, user_id, Restrictions::of(row, auth.locked), report);
 	Report::count(&mut report.users);
 	Ok(())
-}
-
-/// Synapse doesn't record who locked or suspended a user, so the server user
-/// stands in.
-fn import_moderation(
-	services: &Services,
-	row: &Row,
-	user_id: &UserId,
-	locked: bool,
-	report: &mut Report,
-) {
-	let (suspended, shadow_banned, unapproved): (bool, bool, bool) =
-		(row.get(6), row.get(7), row.get(8));
-
-	let by = &services.globals.server_user;
-	if locked {
-		services.users.set_locked(user_id, by);
-		Report::count(&mut report.locked);
-	}
-
-	if suspended {
-		services.users.set_suspended(user_id, by);
-		Report::count(&mut report.suspended);
-	}
-
-	if shadow_banned {
-		report
-			.skip(format!("{user_id}: tuwunel has no shadow ban; the user is now unrestricted"));
-	}
-
-	if unapproved {
-		report.skip(format!(
-			"{user_id}: tuwunel has no registration approval; the user can now log in"
-		));
-	}
 }
 
 async fn import_profiles(services: &Services, source: &Source, report: &mut Report) -> Result {

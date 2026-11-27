@@ -1,9 +1,10 @@
 //! Links users to their single sign-on identities, so they keep their accounts
 //! when they next log in through the same identity provider.
 //!
-//! tuwunel keys an identity by the provider's issuer and the `sub` claim, so
-//! a Synapse or MAS provider is matched to a tuwunel `identity_provider` by
-//! issuer, and only when the external ID was taken from `sub`.
+//! tuwunel keys an identity by the provider's issuer and its subject claim
+//! (`sub` unless the provider sets `subject_claim`), so a Synapse or MAS
+//! provider is matched to a tuwunel `identity_provider` by issuer, and linked
+//! only when both take the external ID from the same claim.
 
 use ruma::UserId;
 use tuwunel_core::{Result, config::IdentityProvider};
@@ -16,6 +17,8 @@ use super::{
 	mas::Mas,
 	source::{Source, user_id},
 };
+
+const SUB: &str = "sub";
 
 pub(super) async fn import(
 	services: &Services,
@@ -54,8 +57,8 @@ pub(super) async fn import(
 		};
 
 		let issuer = &synapse_provider.issuer;
-		let by_sub = uses_sub_claim(synapse_provider);
-		link(services, &user_id, issuer, external_id, by_sub, report).await?;
+		let claim = subject_claim(synapse_provider);
+		link(services, &user_id, issuer, external_id, claim, report).await?;
 	}
 
 	Ok(())
@@ -69,28 +72,31 @@ async fn import_mas(services: &Services, mas: &Mas, report: &mut Report) -> Resu
 		};
 
 		if services.users.is_active(&user_id).await {
-			link(services, &user_id, issuer, subject, by_sub, report).await?;
+			let claim = by_sub.then_some(SUB);
+			link(services, &user_id, issuer, subject, claim, report).await?;
 		}
 	}
 
 	Ok(())
 }
 
+/// `claim` is the one Synapse took `subject` from; `None` for a template or a
+/// mapping module, which no tuwunel provider reproduces.
 async fn link(
 	services: &Services,
 	user_id: &UserId,
 	issuer: &str,
 	subject: &str,
-	by_sub: bool,
+	claim: Option<&str>,
 	report: &mut Report,
 ) -> Result {
-	if !by_sub {
+	let Some(claim) = claim else {
 		report.skip(format!(
-			"{user_id}: their {issuer} identity is keyed by a claim other than `sub`, which \
+			"{user_id}: their {issuer} identity is keyed by a template or mapping module, which \
 			 tuwunel can't match"
 		));
 		return Ok(());
-	}
+	};
 
 	let Some(provider) = matching_provider(services, issuer) else {
 		report.skip(format!(
@@ -99,6 +105,15 @@ async fn link(
 		));
 		return Ok(());
 	};
+
+	let tuwunel_claim = provider.subject_claim.as_deref().unwrap_or(SUB);
+	if claim != tuwunel_claim {
+		report.skip(format!(
+			"{user_id}: their {issuer} identity is keyed by the {claim:?} claim; set \
+			 subject_claim = {claim:?} on that identity_provider and import again to keep it"
+		));
+		return Ok(());
+	}
 
 	let adoption = services
 		.oauth
@@ -121,6 +136,8 @@ async fn link(
 	Ok(())
 }
 
+/// tuwunel keys GitHub identities by `https://github.com/` whatever its
+/// `issuer_url`, as Synapse's GitHub preset names it.
 fn matching_provider<'a>(services: &'a Services, issuer: &str) -> Option<&'a IdentityProvider> {
 	let issuer = Url::parse(issuer).ok()?;
 
@@ -133,6 +150,7 @@ fn matching_provider<'a>(services: &'a Services, issuer: &str) -> Option<&'a Ide
 				.issuer_url
 				.as_ref()
 				.is_some_and(|url| same_issuer(url, &issuer))
+				|| (provider.brand == "github" && issuer.host_str() == Some("github.com"))
 		})
 }
 
@@ -142,12 +160,12 @@ fn same_issuer(a: &Url, b: &Url) -> bool {
 	a.as_str().trim_end_matches('/') == b.as_str().trim_end_matches('/')
 }
 
-/// Whether Synapse's mapping provider took the external ID from `sub`: the
-/// default, unless `subject_claim` or `subject_template` say otherwise, or a
-/// custom module maps users.
-pub(super) fn uses_sub_claim(provider: &OidcProvider) -> bool {
+/// The claim Synapse's mapping provider took the external ID from: `sub` by
+/// default, else `subject_claim`; `None` for a `subject_template` or a custom
+/// module.
+pub(super) fn subject_claim(provider: &OidcProvider) -> Option<&str> {
 	let Some(mapping) = &provider.user_mapping_provider else {
-		return true;
+		return Some(SUB);
 	};
 
 	let custom_module = mapping
@@ -156,45 +174,63 @@ pub(super) fn uses_sub_claim(provider: &OidcProvider) -> bool {
 		.is_some_and(|module| !module.ends_with("JinjaOidcMappingProvider"));
 
 	let config = mapping.get("config");
-	let claim = config
-		.and_then(|config| config.get("subject_claim"))
-		.and_then(serde_yaml::Value::as_str);
-
 	let template = config.and_then(|config| config.get("subject_template"));
+	if custom_module || template.is_some() {
+		return None;
+	}
 
-	!custom_module && template.is_none() && claim.is_none_or(|claim| claim == "sub")
+	config
+		.and_then(|config| config.get("subject_claim"))
+		.map_or(Some(SUB), serde_yaml::Value::as_str)
 }
 
 #[cfg(test)]
 mod tests {
 	use url::Url;
 
-	use super::{OidcProvider, same_issuer, uses_sub_claim};
+	use super::{OidcProvider, same_issuer, subject_claim};
 
-	fn by_sub(mapping: &str) -> bool {
+	fn claim(mapping: &str) -> Option<String> {
 		let yaml = format!("issuer: https://idp.example/\n{mapping}");
 		let provider: OidcProvider = serde_yaml::from_str(&yaml).expect("a valid provider");
 
-		uses_sub_claim(&provider)
+		subject_claim(&provider).map(ToOwned::to_owned)
 	}
 
 	#[test]
 	fn default_mapping_uses_sub() {
-		assert!(by_sub(""));
-		assert!(by_sub("user_mapping_provider:\n  config:\n    localpart_template: x\n"));
-		assert!(by_sub("user_mapping_provider:\n  config:\n    subject_claim: sub\n"));
+		assert_eq!(claim("").as_deref(), Some("sub"));
+		assert_eq!(
+			claim("user_mapping_provider:\n  config:\n    localpart_template: x\n").as_deref(),
+			Some("sub")
+		);
+		assert_eq!(
+			claim("user_mapping_provider:\n  config:\n    subject_claim: sub\n").as_deref(),
+			Some("sub")
+		);
 	}
 
 	#[test]
-	fn other_claims_templates_and_modules_do_not() {
-		assert!(!by_sub("user_mapping_provider:\n  config:\n    subject_claim: email\n"));
-		assert!(!by_sub(
-			"user_mapping_provider:\n  config:\n    subject_template: '{{ user.email }}'\n"
-		));
-		assert!(!by_sub("user_mapping_provider:\n  module: my_module.Mapper\n"));
-		assert!(by_sub(
-			"user_mapping_provider:\n  module: synapse.handlers.oidc.JinjaOidcMappingProvider\n"
-		));
+	fn other_claims_are_named_and_templates_and_modules_unmatchable() {
+		assert_eq!(
+			claim("user_mapping_provider:\n  config:\n    subject_claim: id\n").as_deref(),
+			Some("id")
+		);
+		assert_eq!(
+			claim(
+				"user_mapping_provider:\n  config:\n    subject_template: '{{ user.email }}'\n"
+			),
+			None
+		);
+		assert_eq!(claim("user_mapping_provider:\n  module: my_module.Mapper\n"), None);
+		assert_eq!(
+			claim(
+				"user_mapping_provider:\n  module: \
+				 synapse.handlers.oidc.JinjaOidcMappingProvider\n"
+			)
+			.as_deref(),
+			Some("sub")
+		);
 	}
 
 	#[test]

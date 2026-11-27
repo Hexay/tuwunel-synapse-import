@@ -74,6 +74,14 @@ pub(super) async fn import(
 		Report::count(&mut report.threepids);
 	}
 
+	if report.threepids > 0 && services.config.smtp.connection_uri.is_none() {
+		report.skip(format!(
+			"{} email addresses bound, but tuwunel has no [global.smtp] connection_uri: \
+			 password reset by email fails until it is set",
+			report.threepids
+		));
+	}
+
 	Ok(())
 }
 

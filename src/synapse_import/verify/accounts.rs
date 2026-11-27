@@ -11,7 +11,11 @@ use tuwunel_service::users::device::{MAX_DEVICE_ID_LENGTH, TOKEN_LENGTH};
 use super::{
 	super::{
 		Report,
-		accounts::{auth, mas_users, user_rows},
+		accounts::{
+			Restrictions, auth, mas_users,
+			reserve::{is_notices_user, members_without_account},
+			user_rows,
+		},
 		mas,
 		sessions::{Tokens, latest_tokens},
 		source::user_id,
@@ -43,43 +47,33 @@ async fn users(ctx: &mut Ctx<'_>) -> Result {
 
 		synapse.insert(user_id.clone());
 		let auth = auth(&row, &user_id, mas_users.as_ref());
-		let exists = services.users.exists(&user_id).await;
-		if auth.guest {
-			if exists {
-				ctx.out
-					.differs("users", &user_id, "a guest account was imported");
-			} else {
-				ctx.out
-					.excuse("users", &user_id, "guest accounts aren't imported");
-			}
-			continue;
-		}
-
-		if !exists {
+		if !services.users.exists(&user_id).await {
 			ctx.out.missing("users", &user_id, "no such user");
 			continue;
 		}
 
+		let reserved = auth.guest || is_notices_user(ctx.config, &user_id);
+		let want_deactivated = auth.deactivated || reserved;
 		let deactivated = services
 			.users
 			.is_deactivated(&user_id)
 			.await
 			.unwrap_or(false);
-		if deactivated != auth.deactivated {
+		if deactivated != want_deactivated {
 			ctx.out.differs(
 				"users",
 				&user_id,
-				format!("deactivated: Synapse {}, tuwunel {deactivated}", auth.deactivated),
+				format!("deactivated: Synapse {want_deactivated}, tuwunel {deactivated}"),
 			);
 			continue;
 		}
 
-		if !auth.deactivated {
+		if !want_deactivated {
 			ctx.active.insert(user_id.clone());
-			let (suspended, ..): (bool, bool, bool) = (row.get(6), row.get(7), row.get(8));
+			let (locked, suspended) = Restrictions::of(&row, auth.locked).enforced();
 			let flags = [
 				("admin", auth.admin, services.admin.user_is_admin(&user_id).await),
-				("locked", auth.locked, services.users.is_locked(&user_id).await),
+				("locked", locked, services.users.is_locked(&user_id).await),
 				("suspended", suspended, services.users.is_suspended(&user_id).await),
 			];
 			if let Some((flag, want, have)) = flags
@@ -113,8 +107,27 @@ async fn users(ctx: &mut Ctx<'_>) -> Result {
 		.map(|info| info.sender.clone())
 		.collect();
 
+	let server_name = services.globals.server_name();
+	let unowned = members_without_account(ctx.source, server_name, &mut scratch).await?;
+	for user_id in &unowned {
+		match services.users.is_deactivated(user_id).await {
+			| Ok(true) => ctx.out.matched("reserved"),
+			| Ok(false) =>
+				ctx.out
+					.differs("reserved", user_id, "a member without an account is active"),
+			| Err(_) => ctx.out.missing(
+				"reserved",
+				user_id,
+				"a member without an account is free to register",
+			),
+		}
+	}
+
 	for user_id in tuwunel {
-		if user_id == services.globals.server_user || synapse.contains(&user_id) {
+		if user_id == services.globals.server_user
+			|| synapse.contains(&user_id)
+			|| unowned.contains(&user_id)
+		{
 			continue;
 		}
 

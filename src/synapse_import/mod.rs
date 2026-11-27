@@ -64,6 +64,7 @@ mod push_rules;
 mod pushers;
 mod receipts;
 mod remote_media;
+pub mod rollback;
 mod rooms;
 mod sessions;
 mod source;
@@ -127,6 +128,8 @@ pub struct Report {
 	pub server_keys: usize,
 	pub users: usize,
 	pub deactivated: usize,
+	/// Guests and other local IDs without an account, kept deactivated.
+	pub reserved: usize,
 	pub admins: usize,
 	pub locked: usize,
 	pub suspended: usize,
@@ -217,7 +220,11 @@ pub async fn import(services: &Services, import: &Import) -> Result<Report> {
 		"synapse_import_identity",
 		identity::import(services, &config, &source, r)
 	);
-	phase!(services, "synapse_import_accounts", accounts::import(services, &source, mas, r));
+	phase!(
+		services,
+		"synapse_import_accounts",
+		accounts::import(services, &config, &source, mas, r)
+	);
 	phase!(
 		services,
 		"synapse_import_threepids",

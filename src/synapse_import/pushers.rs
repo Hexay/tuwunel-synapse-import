@@ -26,6 +26,7 @@ pub(super) async fn import(services: &Services, source: &Source, report: &mut Re
 		)
 		.await?;
 
+	let mut email = 0_usize;
 	for row in rows {
 		let Some(user_id) = report.keep("pusher", user_id(&row, 0)) else {
 			continue;
@@ -89,10 +90,20 @@ pub(super) async fn import(services: &Services, source: &Source, report: &mut Re
 		match result {
 			| Ok(()) => {
 				Report::count(&mut report.pushers);
+				if row.get::<_, &str>(4) == "email" {
+					Report::count(&mut email);
+				}
 				failpoint::reached("pushers", report.pushers).await;
 			},
 			| Err(e) => report.skip(format!("{user_id} pusher {pushkey}: {e}")),
 		}
+	}
+
+	if email > 0 {
+		report.skip(format!(
+			"{email} email pushers imported, but tuwunel sends no notification email: those \
+			 users now get none"
+		));
 	}
 
 	Ok(())
