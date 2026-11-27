@@ -18,12 +18,11 @@ use super::{config::SynapseConfig, mas::Mas, source::Source};
 const SUPPORTED_SCHEMA: RangeInclusive<i32> = 84..=95;
 
 /// Tables that must be empty: work Synapse accepted but hadn't finished.
-const MUST_BE_EMPTY: [(&str, &str); 3] = [
+const MUST_BE_EMPTY: [(&str, &str); 2] = [
 	(
 		"federation_inbound_events_staging",
 		"incoming federation events are still queued",
 	),
-	("partial_state_rooms", "some rooms were joined with partial state"),
 	("background_updates", "Synapse's own database updates haven't finished"),
 ];
 
@@ -153,6 +152,14 @@ async fn check_source(
 		problem_if(unfinished_problem(table, why, source.count(table).await?), live);
 	}
 
+	let partial: Vec<String> = source
+		.rows("SELECT room_id FROM partial_state_rooms ORDER BY room_id", &[])
+		.await?
+		.iter()
+		.map(|row| row.get(0))
+		.collect();
+
+	problem_if(partial_state_problem(&partial), problem);
 	Ok(schema)
 }
 
@@ -250,6 +257,22 @@ fn schema_problem(schema: i32) -> Option<String> {
 
 fn unfinished_problem(table: &str, why: &str, rows: i64) -> Option<String> {
 	(rows > 0).then(|| format!("{table} isn't empty: {why}. Let Synapse finish, then stop it"))
+}
+
+/// Synapse finishes a partial-state join only while a resident server answers;
+/// one that never will needs the operator to give the room up.
+fn partial_state_problem(rooms: &[String]) -> Option<String> {
+	(!rooms.is_empty()).then(|| {
+		format!(
+			"partial_state_rooms isn't empty: {} room(s) were joined with partial state and \
+			 Synapse is still fetching their full state ({}). Start Synapse and wait for them \
+			 to finish; if a room's other servers are gone, leave it (POST \
+			 /_matrix/client/v3/rooms/<room>/leave) or delete it with the admin API (DELETE \
+			 /_synapse/admin/v2/rooms/<room>, \"purge\": true), then stop Synapse",
+			rooms.len(),
+			rooms.join(", ")
+		)
+	})
 }
 
 /// `users` counts the server user that a fresh database creates.

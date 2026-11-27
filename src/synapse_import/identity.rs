@@ -11,7 +11,7 @@ use ruma::{
 	serde::Base64,
 };
 use tuwunel_core::{Err, Result, err};
-use tuwunel_service::Services;
+use tuwunel_service::{Services, server_keys::read_synapse_extra_keys};
 
 use super::{Report, config::SynapseConfig, source::Source};
 
@@ -48,6 +48,18 @@ async fn import_old_keys(
 
 		keys.old_verify_keys
 			.insert(key_id, OldVerifyKey::new(expired_ts, key));
+	}
+
+	// Valid until now: tuwunel signs with the first key only, so the rest retire.
+	for (version, public_key) in read_synapse_extra_keys(&config.signing_key_path)? {
+		let key_id: OwnedServerSigningKeyId = format!("ed25519:{version}")
+			.try_into()
+			.map_err(|e| err!("Synapse signing key ed25519:{version}: {e}"))?;
+
+		keys.old_verify_keys.insert(
+			key_id,
+			OldVerifyKey::new(MilliSecondsSinceUnixEpoch::now(), Base64::new(public_key)),
+		);
 	}
 
 	report.old_keys = keys.old_verify_keys.len();

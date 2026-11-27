@@ -3,6 +3,7 @@
 
 mod events;
 mod forgotten;
+mod out_of_band;
 mod redactions;
 mod room;
 mod state;
@@ -17,7 +18,10 @@ use tuwunel_core::{Result, err, info};
 use tuwunel_matrix::room_version;
 use tuwunel_service::Services;
 
-pub(crate) use self::events::{convert, soft_failed, timeline};
+pub(crate) use self::{
+	events::{convert, soft_failed, timeline},
+	out_of_band::OUT_OF_BAND,
+};
 use super::{
 	Report, marker_present,
 	source::{Source, user_id},
@@ -75,6 +79,7 @@ pub(super) async fn import(services: &Services, source: &Source, report: &mut Re
 		Report::count(&mut report.rooms);
 	}
 
+	out_of_band::import(services, source, report).await?;
 	import_aliases(services, source, report).await?;
 	forgotten::import(services, source, report).await
 }

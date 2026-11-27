@@ -4,7 +4,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD_NO_PAD};
 use ruma::signatures::Ed25519KeyPair;
 use tuwunel_core::{Error, Result, config::Figment, utils::random_string};
 
-use super::{init, parse_synapse_key, read_synapse_key_file};
+use super::{init, parse_synapse_key, read_synapse_extra_keys, read_synapse_key_file};
 use crate::test_utils::{Warnings, fixture};
 
 // RFC 8032 section 7.1, tests 1 and 2.
@@ -75,6 +75,24 @@ fn uses_the_first_of_several_keys_and_warns() {
 	assert_eq!(version, "a_Rfc1");
 	assert_eq!(STANDARD_NO_PAD.encode(keypair.public_key()), PUBLIC);
 	assert_eq!(warnings.count(), 1);
+}
+
+#[test]
+fn extra_keys_are_the_ones_after_the_first() {
+	let one = KeyFile::new(&key_line("a_Rfc1", SEED));
+	assert!(
+		read_synapse_extra_keys(&one.0)
+			.expect("read")
+			.is_empty()
+	);
+
+	let contents = [key_line("b_Other", OTHER_SEED), key_line("a_Rfc1", SEED)].concat();
+	let two = KeyFile::new(&contents);
+	let extra = read_synapse_extra_keys(&two.0).expect("read");
+
+	assert_eq!(extra.len(), 1);
+	assert_eq!(extra[0].0, "a_Rfc1");
+	assert_eq!(STANDARD_NO_PAD.encode(&extra[0].1), PUBLIC);
 }
 
 #[test]

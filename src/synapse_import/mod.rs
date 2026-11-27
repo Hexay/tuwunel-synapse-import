@@ -16,15 +16,16 @@
 //!    cache of remote users' cross-signing keys, which our users signed
 //! 9. backups: server-side key backups
 //! 10. inbox: undelivered to-device messages
-//! 11. rooms: events, state, aliases, the public room directory, forgotten
-//!     rooms
-//! 12. device_lists: every room's members marked as having changed devices
-//! 13. receipts
-//! 14. notifications: unread counts and the `/notifications` list
-//! 15. media: the local media store
-//! 16. remote_media: Synapse's cache of other servers' media
-//! 17. userdata: account data, tags, filters
-//! 18. presence: last presence and status messages
+//! 11. rooms: events (not those Synapse rejected), state, invites and knocks in
+//!     rooms we aren't in, aliases, the public room directory, forgotten rooms
+//! 12. receipts
+//! 13. notifications: unread counts and the `/notifications` list
+//! 14. media: the local media store
+//! 15. remote_media: Synapse's cache of other servers' media
+//! 16. userdata: account data, tags, filters
+//! 17. presence: last presence and status messages
+//! 18. device_lists: every room's members marked as having changed devices;
+//!     peers handed over (see `device_lists.rs`)
 //! 19. push_rules
 //! 20. admin: blocked rooms, registration tokens
 //! 21. delayed_events: pending ones, under their own `delay_id`
@@ -166,10 +167,12 @@ pub struct Report {
 	pub rooms: usize,
 	pub events: usize,
 	pub outliers: usize,
+	pub rejected: usize,
 	pub soft_failed: usize,
 	pub public_rooms: usize,
 	pub aliases: usize,
 	pub forgotten_rooms: usize,
+	pub out_of_band: usize,
 	pub receipts: usize,
 	pub unread_counts: usize,
 	pub notifications: usize,
@@ -264,7 +267,6 @@ pub async fn import(services: &Services, import: &Import) -> Result<Report> {
 	phase!(services, "synapse_import_backups", backups::import(services, &source, r));
 	phase!(services, "synapse_import_inbox", inbox::import(services, &source, r));
 	phase!(services, "synapse_import_rooms", rooms::import(services, &source, r));
-	phase!(services, "synapse_import_device_lists", device_lists::import(services));
 	phase!(services, "synapse_import_receipts", receipts::import(services, &source, r));
 	phase!(
 		services,
@@ -283,6 +285,7 @@ pub async fn import(services: &Services, import: &Import) -> Result<Report> {
 	);
 	phase!(services, "synapse_import_userdata", userdata::import(services, &source, r));
 	phase!(services, "synapse_import_presence", presence::import(services, &source, r));
+	phase!(services, "synapse_import_device_lists", device_lists::import(services));
 	phase!(services, "synapse_import_push_rules", push_rules::import(services, &source, r));
 	phase!(services, "synapse_import_admin", admin::import(services, &config, &source, r));
 	phase!(

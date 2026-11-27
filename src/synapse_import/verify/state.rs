@@ -5,10 +5,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use futures::StreamExt;
-use ruma::EventId;
+use ruma::{EventId, RoomId};
 use tuwunel_core::Result;
 
-use super::{Ctx, rooms::Room};
+use super::{super::rooms::OUT_OF_BAND, Ctx, rooms::Room};
 
 type State = BTreeMap<(String, String), String>;
 
@@ -83,6 +83,8 @@ pub(super) async fn verify(ctx: &mut Ctx<'_>, room: &Room<'_>) -> Result {
 		want.insert((kind.to_owned(), state_key.to_owned()), event_id.to_owned());
 	}
 
+	add_out_of_band(ctx, room.id, &mut members).await?;
+
 	let have = current_state(ctx, room).await;
 	compare(ctx, room, &want, &have);
 
@@ -105,7 +107,59 @@ pub(super) async fn verify(ctx: &mut Ctx<'_>, room: &Room<'_>) -> Result {
 		}
 	}
 
-	memberships(ctx, room, &members).await;
+	memberships(ctx, room.id, &members).await;
+	Ok(())
+}
+
+/// A room Synapse knows only through invites or knocks (see
+/// rooms/out_of_band.rs), of which tuwunel holds just the memberships. False
+/// if it isn't one.
+pub(super) async fn verify_out_of_band_only(ctx: &mut Ctx<'_>, room_id: &RoomId) -> Result<bool> {
+	let has_state = ctx
+		.source
+		.rows("SELECT 1 FROM current_state_events WHERE room_id = $1 LIMIT 1", &[
+			&room_id.as_str()
+		])
+		.await?;
+
+	let mut members = BTreeMap::new();
+	if has_state.is_empty() {
+		add_out_of_band(ctx, room_id, &mut members).await?;
+	}
+
+	if members.is_empty() {
+		return Ok(false);
+	}
+
+	memberships(ctx, room_id, &members).await;
+	Ok(true)
+}
+
+async fn add_out_of_band(
+	ctx: &Ctx<'_>,
+	room_id: &RoomId,
+	members: &mut BTreeMap<&str, BTreeSet<String>>,
+) -> Result {
+	let rows = ctx
+		.source
+		.rows(
+			&format!("SELECT user_id, membership FROM ({OUT_OF_BAND}) o WHERE room_id = $1"),
+			&[&room_id.as_str()],
+		)
+		.await?;
+
+	for row in &rows {
+		let membership = match row.get::<_, &str>(1) {
+			| "invite" => "invite",
+			| _ => "knock",
+		};
+
+		members
+			.entry(membership)
+			.or_default()
+			.insert(row.get::<_, &str>(0).to_owned());
+	}
+
 	Ok(())
 }
 
@@ -175,7 +229,7 @@ fn compare(ctx: &mut Ctx<'_>, room: &Room<'_>, want: &State, have: &State) {
 
 async fn memberships(
 	ctx: &mut Ctx<'_>,
-	room: &Room<'_>,
+	room_id: &RoomId,
 	members: &BTreeMap<&str, BTreeSet<String>>,
 ) {
 	let cache = &ctx.services.state_cache;
@@ -183,7 +237,7 @@ async fn memberships(
 		(
 			"join",
 			cache
-				.room_members(room.id)
+				.room_members(room_id)
 				.map(ToString::to_string)
 				.collect::<BTreeSet<_>>()
 				.await,
@@ -191,7 +245,7 @@ async fn memberships(
 		(
 			"invite",
 			cache
-				.room_members_invited(room.id)
+				.room_members_invited(room_id)
 				.map(ToString::to_string)
 				.collect()
 				.await,
@@ -199,7 +253,7 @@ async fn memberships(
 		(
 			"knock",
 			cache
-				.room_members_knocked(room.id)
+				.room_members_knocked(room_id)
 				.map(ToString::to_string)
 				.collect()
 				.await,
@@ -214,7 +268,7 @@ async fn memberships(
 		for user in want.difference(&have) {
 			ctx.out.missing(
 				"memberships",
-				format!("{} {user}", room.id),
+				format!("{room_id} {user}"),
 				format!("not listed as {membership}"),
 			);
 		}
@@ -222,7 +276,7 @@ async fn memberships(
 		for user in have.difference(want) {
 			ctx.out.extra(
 				"memberships",
-				format!("{} {user}", room.id),
+				format!("{room_id} {user}"),
 				format!("listed as {membership}, not in Synapse"),
 			);
 		}

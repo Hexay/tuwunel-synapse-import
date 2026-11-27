@@ -31,7 +31,7 @@ use tuwunel_core::{
 };
 use tuwunel_database::{Deserialized, Json, Map};
 
-pub use self::keypair::read_synapse_key_file;
+pub use self::keypair::{read_synapse_extra_keys, read_synapse_key_file};
 
 /// Manages the local signing identity and cached remote verification keys.
 ///

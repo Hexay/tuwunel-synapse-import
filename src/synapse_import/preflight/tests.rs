@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use tuwunel_service::server_keys::read_synapse_key_file;
 
 use super::{
-	MUST_BE_EMPTY, auth_problem, schema_problem, server_name_problem, signing_key_problem,
-	target_problems, unfinished_problem,
+	MUST_BE_EMPTY, auth_problem, partial_state_problem, schema_problem, server_name_problem,
+	signing_key_problem, target_problems, unfinished_problem,
 };
 
 const SEED_A: &str = "TM0Imyj/ltqdtsNG7BFOD1uKMZ81q6Yk2oz27U+4pvs";
@@ -41,6 +41,16 @@ fn unfinished_work_is_refused_per_table() {
 		let problem = unfinished_problem(table, why, 3).expect("refused");
 		assert!(problem.starts_with(&format!("{table} isn't empty: {why}")), "{problem}");
 	}
+}
+
+#[test]
+fn partial_state_rooms_are_named_with_a_way_out() {
+	assert_eq!(partial_state_problem(&[]), None);
+	let rooms = ["!a:example.com".to_owned(), "!b:example.com".to_owned()];
+	let problem = partial_state_problem(&rooms).expect("refused");
+	assert!(problem.starts_with("partial_state_rooms isn't empty: 2 room(s)"), "{problem}");
+	assert!(problem.contains("!a:example.com, !b:example.com"), "{problem}");
+	assert!(problem.contains("/_synapse/admin/v2/rooms/"), "{problem}");
 }
 
 #[test]
