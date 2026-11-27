@@ -173,15 +173,14 @@ async fn arm_handover_wakes(
 		},
 	};
 
-	let paced: Vec<_> = servers
-		.into_iter()
-		.map(Destination::Federation)
-		.filter(|dest| !statuses.contains_key(dest) && !is_armed(wakes, dest))
-		.collect();
+	let mut index: u32 = 0;
+	for dest in servers.into_iter().map(Destination::Federation) {
+		if statuses.contains_key(&dest) || is_armed(wakes, &dest) {
+			continue;
+		}
 
-	for (index, dest) in paced.into_iter().enumerate() {
-		let index = u32::try_from(index).unwrap_or(u32::MAX);
 		arm_wake_in(wakes, dest, BOOT_ARM_PACE.saturating_mul(index));
+		index = index.saturating_add(1);
 	}
 }
 
