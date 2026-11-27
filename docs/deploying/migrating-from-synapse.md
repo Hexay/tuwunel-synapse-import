@@ -200,6 +200,7 @@ until those clients have upgraded or logged in again.
 Rooms users forgot stay forgotten, status messages are kept (everyone shows
 offline until their client syncs again), and Synapse's cache of other servers'
 media is carried over, so media from servers that are gone still loads.
+Devices keep the time and address Synapse last saw them at.
 
 The report lists each of these it finds:
 
