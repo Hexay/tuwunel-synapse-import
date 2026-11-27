@@ -5,32 +5,7 @@ use std::path::PathBuf;
 
 use futures::TryStreamExt;
 
-use super::{Dialect, Source, placeholders};
-
-/// A database file that is removed again when dropped.
-struct TempDb(PathBuf);
-
-impl TempDb {
-	fn new(name: &str, sql: &str) -> Self {
-		let path = std::env::temp_dir().join(format!(
-			"tuwunel-synapse-import-{name}-{}.db",
-			std::process::id()
-		));
-		std::fs::remove_file(&path).ok();
-
-		let connection = rusqlite::Connection::open(&path).expect("a new database");
-		connection.execute_batch(sql).expect("the test schema");
-		drop(connection);
-
-		Self(path)
-	}
-
-	fn url(&self) -> &str { self.0.to_str().expect("a UTF-8 path") }
-}
-
-impl Drop for TempDb {
-	fn drop(&mut self) { std::fs::remove_file(&self.0).ok(); }
-}
+use super::{Dialect, Source, TempDb, placeholders};
 
 const SCHEMA: &str = "
 CREATE TABLE users (name TEXT, admin SMALLINT, locked BOOLEAN, key_json BYTEA);

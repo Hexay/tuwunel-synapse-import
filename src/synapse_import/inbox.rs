@@ -81,11 +81,22 @@ pub(super) async fn import(services: &Services, source: &Source, report: &mut Re
 /// to-device stream position, across a lost `pos`, and tuwunel reads it as its
 /// own count: it deletes the queue up to there and serves only what is newer.
 /// Counted past every position Synapse issued, the imported queue is newer.
-/// The tables alone can sit below what clients hold, since delivered messages
-/// are deleted; `stream_positions` records what Synapse handed out on either
-/// engine (on SQLite there is no sequence).
 async fn advance_counter_past_to_device_stream(services: &Services, source: &Source) -> Result {
-	// Delivered rows are deleted; port_db seeds the sequence from what's left.
+	let position = issued_to_device_position(source).await?;
+	drop(
+		services
+			.globals
+			.next_count_at_least(u64::try_from(position).unwrap_or(0)),
+	);
+
+	Ok(())
+}
+
+/// The highest to-device position Synapse handed out. The tables alone can sit
+/// below what clients hold, since delivered messages are deleted;
+/// `stream_positions` records it on either engine (SQLite has no sequence, and
+/// synapse_port_db seeds PostgreSQL's from the tables).
+async fn issued_to_device_position(source: &Source) -> Result<i64> {
 	let issued = match source.dialect() {
 		| Dialect::Postgres =>
 			"(SELECT last_value FROM pg_sequences WHERE schemaname = current_schema() AND \
@@ -105,16 +116,31 @@ async fn advance_counter_past_to_device_stream(services: &Services, source: &Sou
 		)
 		.await?;
 
-	let position = row
+	Ok(row
 		.first()
 		.and_then(|row| row.get::<_, Option<i64>>(0))
-		.unwrap_or(0);
+		.unwrap_or(0))
+}
 
-	drop(
-		services
-			.globals
-			.next_count_at_least(u64::try_from(position).unwrap_or(0)),
-	);
+#[cfg(test)]
+mod tests {
+	use super::{super::source::TempDb, issued_to_device_position};
 
-	Ok(())
+	#[tokio::test]
+	async fn to_device_position_counts_what_clients_were_handed() {
+		let db = TempDb::new(
+			"todevice",
+			"CREATE TABLE device_inbox (stream_id BIGINT);
+			 CREATE TABLE device_federation_outbox (stream_id BIGINT);
+			 CREATE TABLE stream_positions (stream_name TEXT, instance_name TEXT, stream_id BIGINT);
+			 INSERT INTO device_inbox VALUES (1000006);
+			 INSERT INTO stream_positions VALUES ('to_device', 'master', 1000015), ('events', 'master', 9e9);",
+		);
+
+		let position = issued_to_device_position(&db.source().await)
+			.await
+			.expect("the query runs");
+
+		assert_eq!(position, 1_000_015, "past the delivered and deleted messages");
+	}
 }

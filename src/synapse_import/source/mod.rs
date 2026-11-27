@@ -221,4 +221,9 @@ pub(super) fn raw_json<T>(json: String) -> Result<Raw<T>> {
 }
 
 #[cfg(test)]
+mod testdb;
+#[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+pub(crate) use self::testdb::TempDb;
