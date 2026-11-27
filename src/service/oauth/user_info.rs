@@ -1,4 +1,8 @@
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use tuwunel_core::{Err, Result};
+
+use super::Provider;
 
 /// Selection of userinfo response claims.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -39,4 +43,68 @@ pub struct UserInfo {
 
 	/// URL to pfp (google)
 	pub picture: Option<String>,
+}
+
+impl UserInfo {
+	/// Parses a userinfo or introspection response, taking `sub` from the
+	/// provider's `subject_claim` when set.
+	pub fn from_response(provider: &Provider, mut value: Value) -> Result<Self> {
+		if let Some(claim) = provider.subject_claim.as_deref() {
+			with_subject_claim(&mut value, claim)?;
+		}
+
+		Ok(serde_json::from_value(value)?)
+	}
+}
+
+/// GitHub's `login` is `sub`'s alias, so it moves to `username` rather than
+/// clash with the replaced `sub`.
+fn with_subject_claim(value: &mut Value, claim: &str) -> Result {
+	let Some(map) = value.as_object_mut() else {
+		return Err!(Request(Unauthorized("userinfo is not an object")));
+	};
+
+	let subject = match map.get(claim) {
+		| Some(Value::String(subject)) => subject.clone(),
+		| Some(Value::Number(subject)) => subject.to_string(),
+		| _ => return Err!(Request(Unauthorized("userinfo lacks the subject claim {claim:?}"))),
+	};
+
+	if let Some(login) = map.remove("login") {
+		map.entry("username").or_insert(login);
+	}
+
+	map.insert("sub".to_owned(), Value::String(subject));
+	Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+	use serde_json::json;
+
+	use super::{UserInfo, with_subject_claim};
+
+	fn subject(mut value: serde_json::Value, claim: &str) -> UserInfo {
+		with_subject_claim(&mut value, claim).expect("the claim is present");
+		serde_json::from_value(value).expect("valid userinfo")
+	}
+
+	#[test]
+	fn github_id_becomes_the_subject_and_login_the_username() {
+		let info = subject(json!({"id": 583_231, "login": "octocat"}), "id");
+		assert_eq!(info.sub, "583231");
+		assert_eq!(info.username.as_deref(), Some("octocat"));
+	}
+
+	#[test]
+	fn a_string_claim_replaces_sub() {
+		let info = subject(json!({"sub": "opaque", "email": "a@b.c"}), "email");
+		assert_eq!(info.sub, "a@b.c");
+	}
+
+	#[test]
+	fn a_missing_or_structured_claim_is_refused() {
+		with_subject_claim(&mut json!({"sub": "x"}), "id").unwrap_err();
+		with_subject_claim(&mut json!({"id": {"n": 1}}), "id").unwrap_err();
+	}
 }
