@@ -10,7 +10,11 @@ use serde_json::Value;
 use tuwunel_core::{Result, err};
 use tuwunel_service::Services;
 
-use super::{Report, crypto::existing_device, source::Source};
+use super::{
+	Report,
+	crypto::existing_device,
+	source::{Dialect, Source},
+};
 
 #[derive(Deserialize)]
 pub(super) struct Message {
@@ -78,21 +82,7 @@ pub(super) async fn import(services: &Services, source: &Source, report: &mut Re
 /// own count: it deletes the queue up to there and serves only what is newer.
 /// Counted past every position Synapse issued, the imported queue is newer.
 async fn advance_counter_past_to_device_stream(services: &Services, source: &Source) -> Result {
-	let row = source
-		.rows(
-			"SELECT GREATEST((SELECT last_value FROM pg_sequences WHERE schemaname = \
-			 current_schema() AND sequencename = 'device_inbox_sequence'), (SELECT \
-			 max(stream_id) FROM device_inbox), (SELECT max(stream_id) FROM \
-			 device_federation_outbox))",
-			&[],
-		)
-		.await?;
-
-	let position = row
-		.first()
-		.and_then(|row| row.get::<_, Option<i64>>(0))
-		.unwrap_or(0);
-
+	let position = issued_to_device_position(source).await?;
 	drop(
 		services
 			.globals
@@ -100,4 +90,57 @@ async fn advance_counter_past_to_device_stream(services: &Services, source: &Sou
 	);
 
 	Ok(())
+}
+
+/// The highest to-device position Synapse handed out. The tables alone can sit
+/// below what clients hold, since delivered messages are deleted;
+/// `stream_positions` records it on either engine (SQLite has no sequence, and
+/// synapse_port_db seeds PostgreSQL's from the tables).
+async fn issued_to_device_position(source: &Source) -> Result<i64> {
+	let issued = match source.dialect() {
+		| Dialect::Postgres =>
+			"(SELECT last_value FROM pg_sequences WHERE schemaname = current_schema() AND \
+			 sequencename = 'device_inbox_sequence')",
+		| Dialect::Sqlite => "NULL",
+	};
+
+	let row = source
+		.rows(
+			&format!(
+				"SELECT max(position) FROM (SELECT {issued} AS position UNION ALL SELECT \
+				 max(stream_id) FROM device_inbox UNION ALL SELECT max(stream_id) FROM \
+				 device_federation_outbox UNION ALL SELECT max(stream_id) FROM stream_positions \
+				 WHERE stream_name = 'to_device') p"
+			),
+			&[],
+		)
+		.await?;
+
+	Ok(row
+		.first()
+		.and_then(|row| row.get::<_, Option<i64>>(0))
+		.unwrap_or(0))
+}
+
+#[cfg(test)]
+mod tests {
+	use super::{super::source::TempDb, issued_to_device_position};
+
+	#[tokio::test]
+	async fn to_device_position_counts_what_clients_were_handed() {
+		let db = TempDb::new(
+			"todevice",
+			"CREATE TABLE device_inbox (stream_id BIGINT);
+			 CREATE TABLE device_federation_outbox (stream_id BIGINT);
+			 CREATE TABLE stream_positions (stream_name TEXT, instance_name TEXT, stream_id BIGINT);
+			 INSERT INTO device_inbox VALUES (1000006);
+			 INSERT INTO stream_positions VALUES ('to_device', 'master', 1000015), ('events', 'master', 9e9);",
+		);
+
+		let position = issued_to_device_position(&db.source().await)
+			.await
+			.expect("the query runs");
+
+		assert_eq!(position, 1_000_015, "past the delivered and deleted messages");
+	}
 }

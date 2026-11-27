@@ -9,7 +9,7 @@ use std::{
 
 use futures::TryStreamExt;
 use ruma::{Mxc, UserId};
-use tokio_postgres::Row;
+use crate::source::Row;
 use tuwunel_core::{Err, Result, err, utils::content_disposition::make_content_disposition};
 use tuwunel_service::Services;
 

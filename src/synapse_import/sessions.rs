@@ -1,12 +1,14 @@
 //! Devices and their access and refresh tokens, so clients stay logged in.
 
-use std::{collections::HashMap, net::IpAddr, time::Duration};
+mod last_seen;
+
+use std::{collections::HashMap, time::Duration};
 
 use ruma::{
 	DeviceId, MilliSecondsSinceUnixEpoch, OwnedDeviceId, OwnedUserId, UserId,
 	serde::Raw as RawJson,
 };
-use tokio_postgres::Row;
+use crate::source::Row;
 use tuwunel_core::{Result, err};
 use tuwunel_service::{
 	Services,
@@ -44,14 +46,7 @@ pub(super) async fn import(
 		| None => latest_tokens(source, report).await?,
 	};
 
-	// Hidden devices are Synapse's records of cross-signing keys, not sessions.
-	let rows = source
-		.rows(
-			"SELECT user_id, device_id, display_name, ip FROM devices WHERE NOT \
-			 coalesce(hidden, false) ORDER BY user_id, device_id",
-			&[],
-		)
-		.await?;
+	let rows = source.rows(last_seen::DEVICES, &[]).await?;
 
 	for row in rows {
 		let Some(user_id) = report.keep("devices", user_id(&row, 0)) else {
@@ -110,6 +105,10 @@ async fn import_device(
 		return;
 	}
 
+	if let Err(e) = last_seen::import(services, row, user_id, device_id).await {
+		report.skip(format!("{user_id} {device_id}: last seen: {e}"));
+	}
+
 	if token.as_ref().is_some_and(|token| token.oidc) {
 		// An empty identity provider ID records it as unknown.
 		services
@@ -131,9 +130,7 @@ async fn create_device(
 	token: Option<&Token>,
 ) -> Result {
 	let display_name: Option<String> = row.get(2);
-	let ip: Option<IpAddr> = row
-		.get::<_, Option<String>>(3)
-		.and_then(|ip| ip.parse().ok());
+	let ip = last_seen::ip(row);
 
 	let access = token.map_or((None, None), |token| {
 		(Some(token.token.as_str()), token.valid_until_ms.map(expires_in))
@@ -227,10 +224,11 @@ async fn import_dehydrated(services: &Services, source: &Source, report: &mut Re
 pub(super) async fn latest_tokens(source: &Source, report: &mut Report) -> Result<Tokens> {
 	let rows = source
 		.rows(
-			"SELECT DISTINCT ON (a.user_id, a.device_id) a.user_id, a.device_id, a.token, \
-			 a.valid_until_ms, r.token FROM access_tokens a LEFT JOIN refresh_tokens r ON r.id \
-			 = a.refresh_token_id WHERE a.device_id IS NOT NULL AND a.puppets_user_id IS NULL \
-			 ORDER BY a.user_id, a.device_id, a.id DESC",
+			"SELECT a.user_id, a.device_id, a.token, a.valid_until_ms, r.token FROM (SELECT \
+			 user_id, device_id, token, valid_until_ms, refresh_token_id, row_number() OVER \
+			 (PARTITION BY user_id, device_id ORDER BY id DESC) AS n FROM access_tokens WHERE \
+			 device_id IS NOT NULL AND puppets_user_id IS NULL) a LEFT JOIN refresh_tokens r ON \
+			 r.id = a.refresh_token_id WHERE a.n = 1 ORDER BY a.user_id, a.device_id",
 			&[],
 		)
 		.await?;
