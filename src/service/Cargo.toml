@@ -99,6 +99,7 @@ http.workspace = true
 image.workspace = true
 image.optional = true
 ipaddress.workspace = true
+ipnet.workspace = true
 ldap3.workspace = true
 ldap3.optional = true
 lettre.workspace = true

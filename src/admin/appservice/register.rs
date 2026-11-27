@@ -24,7 +24,7 @@ pub(super) async fn appservice_register(&self) -> Result {
 
 	self.services
 		.appservice
-		.register_appservice(registration)
+		.register_appservice_yaml(&appservice_config_body)
 		.await
 		.map_err(|e| err!("Failed to register appservice: {e}"))?;
 

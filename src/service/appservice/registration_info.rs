@@ -1,3 +1,6 @@
+use std::sync::Arc;
+
+use ipnet::IpNet;
 use ruma::{OwnedUserId, ServerName, UserId, api::appservice::Registration};
 use tuwunel_core::{Err, Result};
 
@@ -11,6 +14,8 @@ pub struct RegistrationInfo {
 	pub rooms: NamespaceRegex,
 	pub sender: OwnedUserId,
 	pub registration: Registration,
+	/// Synapse's `ip_range_whitelist`; `None` allows any address.
+	pub ip_range_whitelist: Option<Arc<[IpNet]>>,
 }
 
 impl RegistrationInfo {
@@ -35,6 +40,7 @@ impl RegistrationInfo {
 			)?,
 
 			registration,
+			ip_range_whitelist: None,
 		})
 	}
 

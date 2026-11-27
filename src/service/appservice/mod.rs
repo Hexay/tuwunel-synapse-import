@@ -1,4 +1,5 @@
 mod append;
+mod ip_range;
 mod namespace_regex;
 mod ping;
 mod registration_info;
@@ -26,7 +27,10 @@ use tuwunel_core::smallstr::SmallString;
 use tuwunel_core::{Err, Result, defer, err, implement, utils::stream::IterStream};
 use tuwunel_database::Map;
 
-pub use self::{namespace_regex::NamespaceRegex, registration_info::RegistrationInfo};
+pub use self::{
+	ip_range::allows as ip_allowed, namespace_regex::NamespaceRegex,
+	registration_info::RegistrationInfo,
+};
 #[cfg(unix)]
 use crate::client::make_appservice_unix;
 
@@ -117,24 +121,38 @@ impl Service {
 				}
 
 				let bytes = fs::read(path)?;
-				let registration: Registration = serde_yaml::from_slice(&bytes)?;
-
-				self.load_appservice(registration).await?;
+				self.load_appservice_yaml(&bytes).await?;
 			}
 		}
 
-		self.iter_db_ids()
-			.try_for_each(|registration| self.load_appservice(registration))
+		let ids: Vec<String> = self
+			.db
+			.id_appserviceregistrations
+			.keys()
+			.map_ok(|id: &str| id.to_owned())
+			.try_collect()
 			.await?;
+
+		for id in ids {
+			let yaml = self
+				.db
+				.id_appserviceregistrations
+				.get(id.as_str())
+				.await?;
+			self.load_appservice_yaml(&yaml).await?;
+		}
 
 		Ok(())
 	}
 
 	pub async fn load_appservice(&self, registration: Registration) -> Result {
-		//TODO: Check for collisions between exclusive appservice namespaces
+		let info = RegistrationInfo::new(registration, self.services.globals.server_name())?;
 
-		let registration_info =
-			RegistrationInfo::new(registration, self.services.globals.server_name())?;
+		self.load_registration_info(info).await
+	}
+
+	async fn load_registration_info(&self, registration_info: RegistrationInfo) -> Result {
+		//TODO: Check for collisions between exclusive appservice namespaces
 
 		let id = &registration_info.registration.id;
 
