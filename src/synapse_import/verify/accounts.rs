@@ -1,12 +1,12 @@
 //! Users (with their admin, lock, suspension and erasure flags), profiles,
-//! devices and access tokens.
+//! devices and access tokens (`tokens.rs`).
 
 use std::collections::{BTreeSet, HashSet};
 
 use futures::StreamExt;
 use ruma::{OwnedDeviceId, OwnedUserId, UserId};
 use tuwunel_core::Result;
-use tuwunel_service::users::device::{MAX_DEVICE_ID_LENGTH, TOKEN_LENGTH};
+use tuwunel_service::users::device::MAX_DEVICE_ID_LENGTH;
 
 use super::{
 	super::{
@@ -16,18 +16,16 @@ use super::{
 			reserve::{is_notices_user, members_without_account},
 			user_rows,
 		},
-		mas,
-		sessions::{Tokens, latest_tokens},
 		source::user_id,
 	},
-	Ctx,
+	Ctx, tokens,
 };
 
 pub(super) async fn verify(ctx: &mut Ctx<'_>) -> Result {
 	users(ctx).await?;
 	profiles(ctx).await?;
 	devices(ctx).await?;
-	tokens(ctx).await
+	tokens::verify(ctx).await
 }
 
 async fn users(ctx: &mut Ctx<'_>) -> Result {
@@ -253,51 +251,6 @@ async fn devices(ctx: &mut Ctx<'_>) -> Result {
 
 		for _ in want.intersection(&have) {
 			ctx.out.matched("devices");
-		}
-	}
-
-	Ok(())
-}
-
-/// Each imported device's access token must still name it. Tokens never
-/// appear in the findings.
-async fn tokens(ctx: &mut Ctx<'_>) -> Result {
-	let services = ctx.services;
-	let mut scratch = Report::default();
-	let tokens: Tokens = match ctx.mas {
-		| Some(mas) => mas::sessions::tokens(mas, services, &mut scratch).await?,
-		| None => latest_tokens(ctx.source, &mut scratch).await?,
-	};
-
-	let mut tokens: Vec<_> = tokens.into_iter().collect();
-	tokens.sort_by(|a, b| a.0.cmp(&b.0));
-	for ((user_id, device_id), token) in tokens {
-		if !ctx.active.contains(&user_id) {
-			continue;
-		}
-
-		let subject = format!("{user_id} {device_id}");
-		if !ctx.has_device(&user_id, &device_id) {
-			ctx.out
-				.excuse("tokens", subject, "no such device in Synapse");
-			continue;
-		}
-
-		if token.token.len() < TOKEN_LENGTH {
-			ctx.out
-				.excuse("tokens", subject, "too short to keep");
-			continue;
-		}
-
-		match services.users.find_from_token(&token.token).await {
-			| Ok((user, device, _)) if user == user_id && device == device_id =>
-				ctx.out.matched("tokens"),
-			| Ok((user, device, _)) =>
-				ctx.out
-					.differs("tokens", subject, format!("names {user} {device}")),
-			| Err(_) => ctx
-				.out
-				.missing("tokens", subject, "the access token isn't known"),
 		}
 	}
 

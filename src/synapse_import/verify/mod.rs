@@ -27,6 +27,7 @@ mod state;
 #[cfg(test)]
 mod tests;
 mod timeline;
+mod tokens;
 mod userdata;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};

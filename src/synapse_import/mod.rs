@@ -69,6 +69,7 @@ mod push_rules;
 mod pushers;
 mod receipts;
 mod remote_media;
+mod report;
 pub mod rollback;
 mod rooms;
 mod sessions;
@@ -79,81 +80,16 @@ mod threepids;
 mod userdata;
 pub mod verify;
 
-use std::{fmt::Display, path::Path};
+use std::path::PathBuf;
 
-use serde::{Deserialize, Serialize};
-use tuwunel_core::{Err, Result, err, info, warn};
+use tuwunel_core::{Err, Result, info};
 use tuwunel_service::Services;
 
-pub use self::import::{DEFAULT_ROOM_WORKERS, Import};
+pub use self::{
+	import::{DEFAULT_ROOM_WORKERS, Import},
+	report::Report,
+};
 use self::{config::SynapseConfig, mas::Mas, source::Source};
-
-/// What an import carried over, and what it had to leave behind. A resumed
-/// import counts only what it did itself.
-#[derive(Debug, Default, Serialize, Deserialize)]
-pub struct Report {
-	pub dry_run: bool,
-	pub resumed: bool,
-	pub old_keys: usize,
-	pub server_keys: usize,
-	pub users: usize,
-	pub deactivated: usize,
-	pub erased: usize,
-	/// Guests and other local IDs without an account, kept deactivated.
-	pub reserved: usize,
-	pub admins: usize,
-	pub locked: usize,
-	pub suspended: usize,
-	pub profiles: usize,
-	pub threepids: usize,
-	pub sso: usize,
-	pub oauth_clients: usize,
-	pub devices: usize,
-	pub tokens: usize,
-	pub dehydrated_devices: usize,
-	pub cross_signing: usize,
-	pub remote_cross_signing: usize,
-	pub device_keys: usize,
-	pub one_time_keys: usize,
-	pub fallback_keys: usize,
-	pub signatures: usize,
-	pub backups: usize,
-	pub room_keys: usize,
-	pub to_device: usize,
-	pub account_data: usize,
-	pub tags: usize,
-	pub filters: usize,
-	pub push_rules: usize,
-	pub pushers: usize,
-	pub rooms: usize,
-	pub events: usize,
-	pub outliers: usize,
-	pub rejected: usize,
-	pub soft_failed: usize,
-	pub public_rooms: usize,
-	pub aliases: usize,
-	pub forgotten_rooms: usize,
-	pub out_of_band: usize,
-	pub receipts: usize,
-	pub unread_counts: usize,
-	pub notifications: usize,
-	pub media: usize,
-	pub remote_media: usize,
-	pub media_bytes: u64,
-	/// Dry run only: what copying the media would add to the downtime.
-	pub media_copy_estimate_secs: Option<u64>,
-	#[serde(skip)]
-	media_copied: media::Copied,
-	pub presence: usize,
-	pub appservices: usize,
-	pub blocked_rooms: usize,
-	pub registration_tokens: usize,
-	pub delayed_events: usize,
-	/// Preflight's warnings: what the import can't carry over from the config,
-	/// or a live database in a dry run.
-	pub warnings: Vec<String>,
-	pub skipped: Vec<String>,
-}
 
 const STARTED_MARKER: &str = "synapse_import";
 const FINISHED_MARKER: &str = "synapse_import_finished";
@@ -269,45 +205,6 @@ pub async fn import(services: &Services, import: &Import) -> Result<Report> {
 	stamp(services, FINISHED_MARKER);
 	report.log();
 	Ok(report)
-}
-
-impl Report {
-	pub fn write_json(&self, path: &Path) -> Result {
-		let json = serde_json::to_vec_pretty(self).expect("the report serializes");
-
-		std::fs::write(path, json)
-			.map_err(|e| err!("Cannot write the import report to {}: {e}", path.display()))
-	}
-
-	fn skip(&mut self, why: String) { self.skipped.push(why); }
-
-	/// A row's value, or `None` with the row reported as skipped, so one
-	/// malformed row doesn't stop the import.
-	fn keep<T>(&mut self, what: impl Display, value: Result<T>) -> Option<T> {
-		value
-			.map_err(|e| self.skip(format!("{what}: {e}")))
-			.ok()
-	}
-
-	fn count(counter: &mut usize) { *counter = counter.saturating_add(1); }
-
-	fn log(&self) {
-		let mut counts = serde_json::to_value(self).expect("the report serializes");
-		counts
-			.as_object_mut()
-			.expect("the report is an object")
-			.retain(|key, _| key != "skipped" && key != "warnings");
-
-		info!(skipped = self.skipped.len(), "Synapse import finished: {counts}");
-		skipped::log(&self.skipped);
-		if let Some(secs) = self.media_copy_estimate_secs {
-			warn!(
-				"Dry run: copying the media ({} bytes) adds about {secs}s to the downtime, \
-				 which this run's own duration leaves out",
-				self.media_bytes
-			);
-		}
-	}
 }
 
 /// `--translate-synapse-config`: a tuwunel config from Synapse's, with what
