@@ -13,6 +13,7 @@ use tuwunel_service::Services;
 use super::{
 	Report,
 	media::{File, content_path, store},
+	presync,
 	source::Source,
 };
 
@@ -60,14 +61,18 @@ async fn import_media(
 	dry_run: bool,
 	row: &Row,
 ) -> Result<bool> {
-	if row.get::<_, bool>(5) {
-		return Err!("quarantined in Synapse, which tuwunel has no equivalent for");
-	}
-
 	let (origin, media_id, filesystem_id): (&str, &str, &str) =
 		(row.get(0), row.get(1), row.get(4));
 
 	let server_name = origin_name(origin).filter(|&name| name != services.globals.server_name());
+
+	if row.get::<_, bool>(5) {
+		if let Some(server_name) = server_name.filter(|_| !dry_run) {
+			presync::remove_quarantined(services, &Mxc { server_name, media_id }).await?;
+		}
+
+		return Err!("quarantined in Synapse, which tuwunel has no equivalent for");
+	}
 
 	let Some(server_name) = server_name else {
 		return Err!("{origin:?} isn't another server's name");

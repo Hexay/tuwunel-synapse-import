@@ -4,6 +4,7 @@
 //! state after each event. A room's groups stay in memory while it's imported:
 //! an entry per group and 16 bytes per `state_groups_state` row.
 
+mod queries;
 #[cfg(test)]
 mod tests;
 
@@ -24,6 +25,7 @@ use tuwunel_service::{
 	},
 };
 
+use self::queries::{load_edges, prev_groups};
 use super::super::source::Source;
 
 type State = HashMap<ShortStateKey, ShortEventId>;
@@ -37,6 +39,13 @@ pub(super) struct StateGroups {
 
 	/// State entries left out because their event ID is invalid.
 	pub(super) dropped: usize,
+}
+
+/// The state before an event: a whole group's, which consecutive events share,
+/// or one computed for that event alone.
+pub(super) enum Before {
+	Group(i64),
+	Computed(CompressedState),
 }
 
 #[derive(Default)]
@@ -134,13 +143,13 @@ impl StateGroups {
 		source: &Source,
 		pdu: &PduEvent,
 		group: Option<i64>,
-	) -> Result<Option<CompressedState>> {
+	) -> Result<Option<Before>> {
 		let Some(after) = group else {
 			return Ok(None);
 		};
 
 		let Some(state_key) = pdu.state_key() else {
-			return self.state(after).map(compress).map(Some);
+			return Ok(Some(Before::Group(after)));
 		};
 
 		let kind = StateEventType::from(pdu.kind().to_string());
@@ -155,11 +164,17 @@ impl StateGroups {
 			.await;
 
 		if let Some(parent) = self.parent_before(after, key, event) {
-			return self.state(parent).map(compress).map(Some);
+			return Ok(Some(Before::Group(parent)));
 		}
 
 		let prevs = prev_groups(source, pdu).await?;
-		self.predecessors_before(after, key, &prevs)
+		Ok(self
+			.predecessors_before(after, key, &prevs)?
+			.map(Before::Computed))
+	}
+
+	pub(super) fn compressed(&mut self, group: i64) -> Result<CompressedState> {
+		self.state(group).map(compress)
 	}
 
 	/// The parent of group `after` when its delta is just `key` set to `event`.
@@ -242,44 +257,6 @@ impl StateGroups {
 
 		Ok(state)
 	}
-}
-
-async fn load_edges(source: &Source, room_id: &RoomId) -> Result<HashMap<i64, Group>> {
-	let mut rows = pin!(
-		source
-			.stream(
-				"SELECT g.id, e.prev_state_group FROM state_groups g LEFT JOIN \
-				 state_group_edges e ON e.state_group = g.id WHERE g.room_id = $1",
-				&[&room_id.as_str()],
-			)
-			.await?
-	);
-
-	let mut groups: HashMap<i64, Group> = HashMap::new();
-	while let Some(row) = rows.try_next().await? {
-		groups.entry(row.get(0)).or_default().parent = row.get(1);
-	}
-
-	Ok(groups)
-}
-
-/// The group of each of `pdu`'s predecessors, where Synapse recorded one.
-async fn prev_groups(source: &Source, pdu: &PduEvent) -> Result<Vec<Option<i64>>> {
-	let prevs: Vec<&str> = pdu.prev_events().map(EventId::as_str).collect();
-	let groups: HashMap<String, i64> = source
-		.rows(
-			"SELECT event_id, state_group FROM event_to_state_groups WHERE event_id = ANY($1)",
-			&[&prevs],
-		)
-		.await?
-		.iter()
-		.map(|row| (row.get(0), row.get(1)))
-		.collect();
-
-	Ok(prevs
-		.iter()
-		.map(|prev| groups.get(*prev).copied())
-		.collect())
 }
 
 fn compress(state: &State) -> CompressedState {

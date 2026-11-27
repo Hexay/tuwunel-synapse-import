@@ -3,6 +3,7 @@
 //! demand. Remote media is in `remote_media`.
 
 use std::{
+	collections::HashSet,
 	path::{Path, PathBuf},
 	pin::pin,
 };
@@ -14,7 +15,7 @@ use tuwunel_core::{Err, Result, err, utils::content_disposition::make_content_di
 use tuwunel_service::Services;
 
 use super::{
-	Report,
+	Report, presync,
 	source::{Source, user_id},
 };
 
@@ -35,16 +36,26 @@ pub(super) async fn import(
 			.await?
 	);
 
+	let presynced = !dry_run && presync::happened(services);
+	let mut listed = HashSet::new();
 	while let Some(row) = rows.try_next().await? {
 		let Some(media_id) = row.get::<_, Option<&str>>(0) else {
 			report.skip("media without a media ID".to_owned());
 			continue;
 		};
 
+		if presynced {
+			listed.insert(media_id.to_owned());
+		}
+
 		match import_media(services, media_store, dry_run, media_id, &row).await {
 			| Ok(()) => Report::count(&mut report.media),
 			| Err(e) => report.skip(format!("media {media_id}: {e}")),
 		}
+	}
+
+	if presynced {
+		presync::remove_unlisted(services, &listed, report).await?;
 	}
 
 	Ok(())
@@ -57,7 +68,16 @@ async fn import_media(
 	media_id: &str,
 	row: &Row,
 ) -> Result {
+	let mxc = Mxc {
+		server_name: services.globals.server_name(),
+		media_id,
+	};
+
 	if row.get::<_, bool>(4) {
+		if !dry_run {
+			presync::remove_quarantined(services, &mxc).await?;
+		}
+
 		return Err!("quarantined in Synapse, which tuwunel has no equivalent for");
 	}
 
@@ -65,11 +85,6 @@ async fn import_media(
 		.get::<_, Option<&str>>(3)
 		.map(|_| user_id(row, 3))
 		.transpose()?;
-
-	let mxc = Mxc {
-		server_name: services.globals.server_name(),
-		media_id,
-	};
 
 	let file = File {
 		path: local_content_path(media_store, media_id)?,
@@ -103,6 +118,17 @@ pub(super) async fn store(
 			.await
 			.map(drop)
 			.map_err(cannot_read);
+	}
+
+	let length = tokio::fs::metadata(&file.path)
+		.await
+		.map_err(cannot_read)?
+		.len();
+
+	// A pre-sync's or an interrupted run's copy; a shorter one was cut off mid-write.
+	let stored = services.media.media_entry(mxc).await;
+	if stored.is_some_and(|entry| entry.media_length == Some(length)) {
+		return Ok(());
 	}
 
 	// Whole, as media::create takes the file as one slice.

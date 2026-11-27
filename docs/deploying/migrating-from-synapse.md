@@ -70,8 +70,34 @@ deletes it afterwards; media files are checked for, not copied. Read the
 report: its `skipped` list names everything that won't come across (see
 [What stays behind](#what-stays-behind)), and the counts show what will.
 `--import-verify` checks the throwaway database against Synapse's before it
-is deleted (media aside). The run's length is a guide to the downtime the
-real import needs.
+is deleted (media aside). The run's length, less its verification, is a guide
+to the downtime the real import needs, except for media: a dry run only opens
+each file, so copying a large media store isn't in it. Pre-sync media to take
+the copy out of the downtime (below).
+
+### Shortening the downtime
+
+Media can be copied ahead, while Synapse still runs, into the database the
+import will use:
+
+```text
+tuwunel -c tuwunel.toml --import-synapse homeserver.yaml \
+  --synapse-db postgresql://synapse@localhost/synapse --import-media-only
+```
+
+Run it as often as you like; each run copies only files not yet there. At
+cutover the import then copies only media uploaded since, and removes copies
+of media Synapse has quarantined or deleted in the meantime. The pre-sync
+reads Synapse's database while Synapse runs, which the import itself refuses.
+
+Rooms are imported side by side, four at a time by default, each on two more
+connections to Synapse's database. `--import-room-workers N` changes that;
+more helps a server with many rooms when PostgreSQL and the disk have spare
+capacity, and one room's import is never split.
+
+`--import-verify` reads everything again. On a large server, run the import
+without it, copy Tuwunel's database before starting Tuwunel, and run
+`--import-verify-only` on the copy while Tuwunel serves.
 
 The import refuses to start, listing every problem at once, if something is
 wrong: a different server name or signing key, an unsupported schema, a

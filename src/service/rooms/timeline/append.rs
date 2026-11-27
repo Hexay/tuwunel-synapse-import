@@ -501,7 +501,8 @@ async fn append_member_effects(
 			sender: pdu.sender(),
 			last_state: stripped_state,
 			invite_via: None,
-			update_joined_count: true,
+			// Per join, recounting is quadratic; imports recount once, in force_state.
+			update_joined_count: delivery.is_live(),
 			count,
 		})
 		.await?;

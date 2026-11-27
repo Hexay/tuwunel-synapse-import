@@ -177,6 +177,26 @@ pub struct Args {
 	pub import_resume: bool,
 
 	#[cfg(feature = "synapse_import")]
+	/// Copy only Synapse's media into this new database, while Synapse still
+	/// runs. The --import-synapse at cutover then copies only newer files.
+	#[arg(
+		long,
+		requires = "import_synapse",
+		conflicts_with_all = ["import_dry_run", "import_resume", "import_verify", "import_verify_only"],
+	)]
+	pub import_media_only: bool,
+
+	#[cfg(feature = "synapse_import")]
+	/// Rooms --import-synapse imports side by side, each on two more
+	/// connections to Synapse's database.
+	#[arg(
+		long,
+		default_value_t = tuwunel_synapse_import::DEFAULT_ROOM_WORKERS,
+		value_parser = RangedU64ValueParser::<usize>::new().range(1..=64),
+	)]
+	pub import_room_workers: usize,
+
+	#[cfg(feature = "synapse_import")]
 	/// Write the --import-synapse report to this file, as JSON.
 	#[arg(long, requires = "import_synapse")]
 	pub import_report: Option<PathBuf>,
