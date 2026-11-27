@@ -35,9 +35,11 @@ pub(crate) struct Placement {
 	pub(super) synapse_position: (i64, i64),
 }
 
-/// Stores every event of the room as an outlier. Auth chains and rejected
-/// events stay that way; the timeline's events are appended from them later.
-/// Events tuwunel can't store are reported, and their IDs returned.
+/// Stores every accepted event of the room as an outlier. Auth chains stay
+/// that way; the timeline's events are appended from them later. Events
+/// Synapse rejected are left out and counted: tuwunel treats every stored
+/// outlier as auth-checked, serving it and authorising with it. Events tuwunel
+/// can't store are reported, and their IDs returned with the rejected ones.
 pub(super) async fn store_outliers(
 	services: &Services,
 	source: &Source,
@@ -50,7 +52,7 @@ pub(super) async fn store_outliers(
 	let mut rows = pin!(
 		source
 			.stream(
-				"SELECT e.event_id, j.json, e.outlier OR e.rejection_reason IS NOT NULL OR \
+				"SELECT e.event_id, j.json, e.outlier, e.rejection_reason IS NOT NULL OR \
 				 r.event_id IS NOT NULL FROM events e JOIN event_json j USING (event_id) LEFT \
 				 JOIN rejections r USING (event_id) WHERE e.room_id = $1",
 				&[&room_id.as_str()],
@@ -61,6 +63,12 @@ pub(super) async fn store_outliers(
 	let mut skipped = HashSet::new();
 	while let Some(row) = rows.try_next().await? {
 		let event_id: &str = row.get(0);
+		if row.get::<_, bool>(3) {
+			Report::count(&mut report.rejected);
+			skipped.insert(event_id.to_owned());
+			continue;
+		}
+
 		match convert(room_id, event_id, row.get(1), version, &rules, erased) {
 			| Ok((pdu, json)) => {
 				services

@@ -78,6 +78,7 @@ pub(super) async fn startup_netburst<'a>(
 	if !self.server.config.maintenance {
 		self.arm_inherited_destinations(id, statuses, wakes)
 			.await;
+		self.arm_handover_wakes(id, statuses, wakes).await;
 	}
 
 	// Active transaction generations must own their queued successors before
@@ -149,6 +150,39 @@ async fn arm_inherited_destinations(
 			(index, wakes)
 		})
 		.await;
+}
+
+/// Peers marked by `wake_at_next_start`, paced but without the boot jitter:
+/// they may be holding traffic for us behind a long backoff.
+#[implement(Service)]
+#[tracing::instrument(level = "trace", skip_all)]
+async fn arm_handover_wakes(
+	&self,
+	id: usize,
+	statuses: &TransactionStatuses,
+	wakes: &mut WakeQueue,
+) {
+	let servers = match self
+		.take_startup_wakes(|server| self.federation_shard_id(server) == id)
+		.await
+	{
+		| Ok(servers) => servers,
+		| Err(error) => {
+			warn!(%error, "Reading the servers to wake at startup failed");
+			return;
+		},
+	};
+
+	let paced: Vec<_> = servers
+		.into_iter()
+		.map(Destination::Federation)
+		.filter(|dest| !statuses.contains_key(dest) && !is_armed(wakes, dest))
+		.collect();
+
+	for (index, dest) in paced.into_iter().enumerate() {
+		let index = u32::try_from(index).unwrap_or(u32::MAX);
+		arm_wake_in(wakes, dest, BOOT_ARM_PACE.saturating_mul(index));
+	}
 }
 
 #[implement(Service)]

@@ -78,6 +78,12 @@ wrong: a different server name or signing key, an unsupported schema, a
 missing pepper, Synapse still connected to its database, unfinished Synapse
 work, or a Tuwunel database that already has users.
 
+Rooms Synapse joined with partial state (faster joins) block the import until
+Synapse has fetched their full state; the refusal names them. If a room's
+other servers are gone and it never finishes, leave the room, or delete it
+with Synapse's admin API (`DELETE /_synapse/admin/v2/rooms/<room>` with
+`"purge": true`), then stop Synapse again.
+
 ## 3. Cut over
 
 1. Stop Synapse and all its workers (and MAS). The import refuses while
@@ -99,9 +105,13 @@ If the import stops partway (a crash, a full disk), fix the cause and run it
 again with `--import-resume`: it reruns the first unfinished phase and
 continues from there.
 
-Other servers carry on as before: they retry what they couldn't deliver
-during the cutover, and Tuwunel keeps the signing keys Synapse had fetched
-from them, so their past events still verify while one of them is offline.
+Other servers carry on as before. At its first start Tuwunel contacts every
+server it shares a room with, which ends any backoff a server started while
+Synapse was down, so each sends what it held back without waiting for its
+next retry. Tuwunel keeps the signing keys Synapse had fetched from them, so
+their past events still verify while one of them is offline, and every key
+in Synapse's signing key file and `old_signing_keys`, so ours do too. Read
+receipts and presence Synapse already sent aren't sent again.
 
 Keep Synapse's database until you are satisfied. Going back means starting
 Synapse on it again; anything sent to Tuwunel in between is lost to it.
@@ -135,7 +145,9 @@ It checks, Synapse against Tuwunel:
   keys, key backup versions and their key counts;
 - each room's version and directory listing; its whole timeline, in the
   order clients page it; its current state, entry by entry; its joined,
-  invited and knocking members; and its forward extremities;
+  invited and knocking members, including invites from other servers to rooms
+  this server isn't in, and its users' knocks on them; and its forward
+  extremities;
 - in depth, for a sample of each room's events: the stored event against
   Synapse's (or its redaction, where Synapse has a redaction for it or the
   sender was erased), that its reference hash still gives its event ID, that
@@ -158,10 +170,8 @@ store, a quarantined file) are excused rather than counted missing. Every
 mismatch is listed with what it concerns, and any mismatch makes the run
 exit with an error.
 
-Events in rooms of version 1 and 2 reference earlier events with hashes that
-Tuwunel doesn't store, so their signatures can't be re-checked from
-Tuwunel's copy; those are listed as excused. Events signed by a server whose
-key neither database holds are counted as unverifiable.
+Events signed by a server whose key neither database holds are counted as
+unverifiable.
 
 ## With MAS: keep its hostname
 
@@ -188,14 +198,22 @@ until those clients have upgraded or logged in again.
 
 ## What stays behind
 
-Rooms users forgot stay forgotten, status messages are kept (everyone shows
+Pending invites from other servers, and your users' knocks on their rooms,
+come across with the room preview Synapse showed. Rooms users forgot stay
+forgotten, status messages are kept (everyone shows
 offline until their client syncs again), and Synapse's cache of other servers'
 media is carried over, so media from servers that are gone still loads.
 
 The report lists each of these it finds:
 
 - Events Tuwunel can't store: old-room events with floats in their content,
-  and rooms on a version Tuwunel doesn't support.
+  and rooms on a version Tuwunel doesn't support. Events Synapse rejected are
+  counted (`rejected`), not imported: Tuwunel would treat them as accepted.
+- Gaps in the middle of a room's history, which Synapse fills when a client
+  pages back across one: Tuwunel only fetches history from before a room's
+  oldest event, so those events stay missing.
+- Open third-party (email) invites: Tuwunel can't redeem them when the
+  address is bound to an account, so invite those users again.
 - Phone numbers (Tuwunel binds email only), shadow bans, per-user rate limit
   overrides, event, room and user reports, and unsent delayed events.
 - To-device messages Synapse hadn't yet delivered to other servers, and

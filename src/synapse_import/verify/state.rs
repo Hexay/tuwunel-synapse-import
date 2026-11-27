@@ -8,7 +8,7 @@ use futures::StreamExt;
 use ruma::EventId;
 use tuwunel_core::Result;
 
-use super::{Ctx, rooms::Room};
+use super::{super::rooms::OUT_OF_BAND, Ctx, rooms::Room};
 
 type State = BTreeMap<(String, String), String>;
 
@@ -71,6 +71,26 @@ pub(super) async fn verify(ctx: &mut Ctx<'_>, room: &Room<'_>) -> Result {
 		}
 
 		want.insert((kind.to_owned(), state_key.to_owned()), event_id.to_owned());
+	}
+
+	let out_of_band = ctx
+		.source
+		.rows(
+			&format!("SELECT user_id, membership FROM ({OUT_OF_BAND}) o WHERE room_id = $1"),
+			&[&room.id.as_str()],
+		)
+		.await?;
+
+	for row in &out_of_band {
+		let membership = match row.get::<_, &str>(1) {
+			| "invite" => "invite",
+			| _ => "knock",
+		};
+
+		members
+			.entry(membership)
+			.or_default()
+			.insert(row.get::<_, &str>(0).to_owned());
 	}
 
 	let have = current_state(ctx, room).await;

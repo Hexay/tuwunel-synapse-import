@@ -119,16 +119,41 @@ fn import(db: &Arc<Database>, path: &Path) -> Result {
 	Ok(())
 }
 
+/// The keys after the first in a Synapse signing key file, as key versions and
+/// public keys. Synapse published them all as its verify keys, so events may
+/// carry their signatures.
+pub fn read_synapse_extra_keys(path: &Path) -> Result<Vec<(String, Vec<u8>)>> {
+	let contents = std::fs::read_to_string(path)
+		.map_err(|e| err!(Config("signing_key_path", "Cannot read {path:?}: {e}")))?;
+
+	key_lines(&contents)
+		.skip(1)
+		.map(|line| {
+			let (version, der) = parse_key_line(line)
+				.map_err(|e| err!(Config("signing_key_path", "Invalid key in {path:?}: {e}")))?;
+
+			let keypair = Ed25519KeyPair::from_der(&der, version.clone())
+				.map_err(|e| err!("Invalid key in {path:?}: {e:?}"))?;
+
+			Ok((version, keypair.public_key().to_vec()))
+		})
+		.collect()
+}
+
 /// Parses Synapse's signing key file format into a key version and PKCS#8 DER.
 fn parse_synapse_key(contents: &str) -> Result<(String, Vec<u8>)> {
+	let line = key_lines(contents)
+		.next()
+		.ok_or_else(|| err!("the file is empty"))?;
+
+	parse_key_line(line)
+}
+
+fn parse_key_line(line: &str) -> Result<(String, Vec<u8>)> {
 	const SEED_BASE64: GeneralPurpose = GeneralPurpose::new(
 		&STANDARD,
 		GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent),
 	);
-
-	let line = key_lines(contents)
-		.next()
-		.ok_or_else(|| err!("the file is empty"))?;
 
 	let [algorithm, version, seed] = line.split_whitespace().collect::<Vec<_>>()[..] else {
 		return Err!("expected `ed25519 <version> <base64 seed>`");
