@@ -6,7 +6,7 @@ use ruma::{
 	DeviceId, MilliSecondsSinceUnixEpoch, OwnedDeviceId, OwnedUserId, UserId,
 	serde::Raw as RawJson,
 };
-use tokio_postgres::Row;
+use crate::source::Row;
 use tuwunel_core::{Result, err};
 use tuwunel_service::{Services, users::device::TOKEN_LENGTH};
 
@@ -214,10 +214,11 @@ async fn import_dehydrated(services: &Services, source: &Source, report: &mut Re
 pub(super) async fn latest_tokens(source: &Source, report: &mut Report) -> Result<Tokens> {
 	let rows = source
 		.rows(
-			"SELECT DISTINCT ON (a.user_id, a.device_id) a.user_id, a.device_id, a.token, \
-			 a.valid_until_ms, r.token FROM access_tokens a LEFT JOIN refresh_tokens r ON r.id \
-			 = a.refresh_token_id WHERE a.device_id IS NOT NULL AND a.puppets_user_id IS NULL \
-			 ORDER BY a.user_id, a.device_id, a.id DESC",
+			"SELECT a.user_id, a.device_id, a.token, a.valid_until_ms, r.token FROM (SELECT \
+			 user_id, device_id, token, valid_until_ms, refresh_token_id, row_number() OVER \
+			 (PARTITION BY user_id, device_id ORDER BY id DESC) AS n FROM access_tokens WHERE \
+			 device_id IS NOT NULL AND puppets_user_id IS NULL) a LEFT JOIN refresh_tokens r ON \
+			 r.id = a.refresh_token_id WHERE a.n = 1 ORDER BY a.user_id, a.device_id",
 			&[],
 		)
 		.await?;

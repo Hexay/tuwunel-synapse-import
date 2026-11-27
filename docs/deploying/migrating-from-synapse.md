@@ -6,7 +6,7 @@ passwords, rooms and history, with their read receipts, unread and highlight
 counts and notification lists. Logged-in clients stay logged in and keep their
 encryption keys and backups. Other servers see the same server as before.
 
-It reads Synapse's PostgreSQL database and `homeserver.yaml`, and, for a
+It reads Synapse's database (PostgreSQL or SQLite) and `homeserver.yaml`, and, for a
 Synapse that delegated logins to the Matrix Authentication Service (MAS),
 MAS's database and config too. Synapse's databases are only read.
 
@@ -14,9 +14,10 @@ MAS's database and config too. Synapse's databases are only read.
 
 - Synapse 1.100 to 1.163 (database schema 84 to 94). Upgrade an older Synapse
   first, and let it finish its background updates.
-- PostgreSQL. A SQLite Synapse can be ported first with Synapse's
-  `synapse_port_db`. The connection to it is not encrypted, so run the import
-  on the database host or over a trusted network.
+- Synapse's database, on PostgreSQL or SQLite. A PostgreSQL connection is
+  not encrypted, so run the import on the database host or over a trusted
+  network. A SQLite database is read where it lies; MAS's database is always
+  PostgreSQL.
 - A Tuwunel built with the `synapse_import` feature:
   `cargo build --release --features synapse_import`.
 - A new, empty Tuwunel database.
@@ -62,6 +63,10 @@ tuwunel -c tuwunel.toml --import-synapse homeserver.yaml \
   --import-dry-run --import-report report.json --import-verify
 ```
 
+For SQLite, `--synapse-db` is the path to the database file. Copy a running
+Synapse's with `sqlite3 homeserver.db ".backup copy.db"`, which takes a
+consistent copy, rather than copying the file, and rehearse against the copy.
+
 The database URLs can instead be given in `TUWUNEL_SYNAPSE_DB` and
 `TUWUNEL_MAS_DB`, keeping passwords off the command line.
 
@@ -81,7 +86,10 @@ work, or a Tuwunel database that already has users.
 ## 3. Cut over
 
 1. Stop Synapse and all its workers (and MAS). The import refuses while
-   anything else is connected to their databases.
+   anything else is connected to their databases. For SQLite, it refuses
+   while a `-wal` or `-journal` file beside the database holds changes: they
+   are Synapse's still, so stop it cleanly (or open the database once with
+   `sqlite3`, which writes them into it).
 2. Run the import against the real databases:
 
    ```text
@@ -90,6 +98,7 @@ work, or a Tuwunel database that already has users.
      --import-verify --import-verify-report verify.json
    ```
 
+   For SQLite, pass the file: `--synapse-db /var/lib/synapse/homeserver.db`.
    With MAS, add `--mas-db postgresql://mas@localhost/mas --mas-config mas-config.yaml`.
 3. Check the verification passed (see [Verifying the import](#verifying-the-import)).
 4. Start Tuwunel normally, and point the reverse proxy for the homeserver

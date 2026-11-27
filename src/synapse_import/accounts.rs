@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use ruma::{OwnedMxcUri, OwnedUserId, UserId, profile::ProfileFieldName};
 use serde_json::Value;
-use tokio_postgres::Row;
+use crate::source::Row;
 use tuwunel_core::{Result, err};
 use tuwunel_service::{Services, profile::Propagation, users::PASSWORD_SENTINEL};
 
@@ -203,7 +203,7 @@ async fn import_profiles(services: &Services, source: &Source, report: &mut Repo
 		.await?;
 	let rows = source
 		.rows(
-			&format!("SELECT user_id, displayname, avatar_url, {fields}::text FROM profiles"),
+			&format!("SELECT user_id, displayname, avatar_url, CAST({fields} AS TEXT) FROM profiles"),
 			&[],
 		)
 		.await?;
