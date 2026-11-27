@@ -34,7 +34,7 @@ pub(super) fn locate(db: &str) -> Result<Location> {
 	}
 
 	// Not echoed unless it looks like a path: it may be a mistyped password.
-	if db.contains('/') || db.ends_with(".db") {
+	if db.contains('/') || path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("db")) {
 		return Err!("No SQLite database at {db}: no such file");
 	}
 

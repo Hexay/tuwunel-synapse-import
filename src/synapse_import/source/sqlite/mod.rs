@@ -36,7 +36,7 @@ const STREAM_BUFFER: usize = 1024;
 /// `prev_groups` asks with a different number of parameters for each event.
 const STATEMENT_CACHE: usize = 64;
 
-const MMAP_BYTES: i64 = 1 << 30;
+const MMAP_BYTES: i64 = 1_073_741_824;
 
 /// Where rows set aside as malformed are reported (`typing`).
 type Malformed = Arc<Mutex<Vec<String>>>;

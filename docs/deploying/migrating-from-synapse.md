@@ -63,7 +63,10 @@ tuwunel -c tuwunel.toml --import-synapse homeserver.yaml \
   --import-dry-run --import-report report.json --import-verify
 ```
 
-For SQLite, `--synapse-db` is the path to the database file. Copy a running
+For SQLite, `--synapse-db` is the path to the database file, as it is or as
+`sqlite:<path>`. Rows SQLite holds that don't fit their column's type (text
+in a number column, or text that isn't UTF-8) are skipped and named in the
+report; PostgreSQL would have refused them. Copy a running
 Synapse's with `sqlite3 homeserver.db ".backup copy.db"`, which takes a
 consistent copy, rather than copying the file, and rehearse against the copy.
 
@@ -87,9 +90,9 @@ work, or a Tuwunel database that already has users.
 
 1. Stop Synapse and all its workers (and MAS). The import refuses while
    anything else is connected to their databases. For SQLite, it refuses
-   while a `-wal` or `-journal` file beside the database holds changes: they
-   are Synapse's still, so stop it cleanly (or open the database once with
-   `sqlite3`, which writes them into it).
+   while a `-wal` or `-journal` file beside the database holds changes, or a
+   `-shm` file shows it open: stop Synapse cleanly (or, after a crash, open
+   the database once with `sqlite3`, which writes the changes into it).
 2. Run the import against the real databases:
 
    ```text
