@@ -51,7 +51,12 @@ pub(super) async fn check(
 	check_target(services, source, resuming, &mut problem).await?;
 
 	match dry_run {
-		| true => warnings.extend(live_found.into_iter().map(live_warning)),
+		| true => warnings.extend(
+			live_found
+				.iter()
+				.map(String::as_str)
+				.map(live_warning),
+		),
 		| false => problems.extend(live_found),
 	}
 
@@ -68,7 +73,7 @@ pub(super) async fn check(
 	Ok(warnings)
 }
 
-fn live_warning(problem: String) -> String {
+fn live_warning(problem: &str) -> String {
 	format!("{problem} (only a warning in a dry run, which reads a consistent snapshot)")
 }
 
@@ -125,11 +130,11 @@ async fn check_source(
 
 	problem_if(schema_problem(schema), problem);
 
-	for (db, source) in [("", source)].into_iter().chain(
-		source
-			.has_state_db()
-			.then(|| ("state ", source.state())),
-	) {
+	let state = source
+		.has_state_db()
+		.then(|| ("state ", source.state()));
+
+	for (db, source) in std::iter::once(("", source)).chain(state) {
 		if let Some(clients) = other_clients(source).await? {
 			live(format!(
 				"other clients are connected to Synapse's {db}database ({clients}); stop \

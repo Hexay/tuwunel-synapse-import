@@ -117,8 +117,7 @@ impl<'a> Out<'a> {
 			.into_iter()
 			.map(|(name, lines)| (format!("[{name}]"), lines));
 
-		for (header, lines) in [("[global]".to_owned(), global)]
-			.into_iter()
+		for (header, lines) in std::iter::once(("[global]".to_owned(), global))
 			.chain(sections)
 			.chain(self.tables)
 		{

@@ -5,11 +5,7 @@ mod files;
 mod translate;
 mod units;
 
-use std::{
-	collections::BTreeMap,
-	fmt,
-	path::{Path, PathBuf},
-};
+use std::{collections::BTreeMap, fmt, path::PathBuf};
 
 use ruma::OwnedServerName;
 use serde::Deserialize;
@@ -34,7 +30,7 @@ pub(super) struct SynapseConfig {
 	pub(super) registration_requires_token: bool,
 	#[serde(default)]
 	pub(super) experimental_features: ExperimentalFeatures,
-	pub(super) matrix_authentication_service: Option<serde_yaml::Value>,
+	pub(super) matrix_authentication_service: Option<Value>,
 	#[serde(default)]
 	oidc_providers: Vec<OidcProvider>,
 	oidc_config: Option<OidcProvider>,
@@ -53,7 +49,7 @@ pub(super) struct OidcProvider {
 	idp_id: Option<String>,
 	enabled: Option<bool>,
 	pub(super) issuer: String,
-	pub(super) user_mapping_provider: Option<serde_yaml::Value>,
+	pub(super) user_mapping_provider: Option<Value>,
 }
 
 fn default_media_store_path() -> PathBuf { "media_store".into() }
@@ -71,7 +67,7 @@ pub(super) struct PasswordConfig {
 
 #[derive(Debug, Default, Deserialize)]
 pub(super) struct ExperimentalFeatures {
-	pub(super) msc3861: Option<serde_yaml::Value>,
+	pub(super) msc3861: Option<Value>,
 }
 
 impl SynapseConfig {
@@ -84,7 +80,8 @@ impl SynapseConfig {
 	}
 
 	/// homeserver.yaml's contents, as read from `path`.
-	pub(super) fn parse(contents: &str, path: &Path) -> Result<Self> {
+	#[cfg(any(feature = "fuzzing", test))]
+	pub(super) fn parse(contents: &str, path: &std::path::Path) -> Result<Self> {
 		let mut merged = files::Merged::default();
 		files::merge(&mut merged, path, contents)?;
 		Self::from_merged(merged).map_err(|e| err!("Synapse config {path:?}: {e}"))
@@ -147,10 +144,10 @@ impl SynapseConfig {
 	/// Whether logins are delegated to the Matrix Authentication Service,
 	/// whose tokens tuwunel cannot accept.
 	pub(super) fn delegates_auth(&self) -> bool {
-		let enabled = |value: &serde_yaml::Value| {
+		let enabled = |value: &Value| {
 			value
 				.get("enabled")
-				.and_then(serde_yaml::Value::as_bool)
+				.and_then(Value::as_bool)
 				.unwrap_or(false)
 		};
 

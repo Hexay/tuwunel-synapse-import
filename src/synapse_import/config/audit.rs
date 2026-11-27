@@ -31,7 +31,7 @@ fn media(keys: &Mapping, audit: &mut Audit) {
 			 provider's files back under media_store_path (for S3: aws s3 sync s3://<bucket>/ \
 			 <media_store_path>/), then pass one more config file, last, that sets \
 			 media_storage_providers: []",
-			names(providers.iter().copied(), "module")
+			names(&providers, "module")
 		));
 	}
 
@@ -167,7 +167,7 @@ fn federation(keys: &Mapping, audit: &mut Audit) {
 		.get("trusted_key_servers")
 		.and_then(Value::as_sequence)
 	{
-		let names = names(trusted, "server_name");
+		let names = names(&trusted.iter().collect::<Vec<_>>(), "server_name");
 		if names != "matrix.org" {
 			audit.warnings.push(format!(
 				"trusted_key_servers is [{names}], but tuwunel's trusted_servers defaults to \
@@ -232,9 +232,9 @@ fn list<'a>(keys: &'a Mapping, key: &str) -> Vec<&'a Value> {
 }
 
 /// Each item's `field`, joined, for a message.
-fn names<'a>(items: impl IntoIterator<Item = &'a Value>, field: &str) -> String {
+fn names(items: &[&Value], field: &str) -> String {
 	items
-		.into_iter()
+		.iter()
 		.map(|item| {
 			item.get(field)
 				.and_then(Value::as_str)

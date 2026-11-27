@@ -54,13 +54,14 @@ fn verifier(
 	provider: &Arc<CryptoProvider>,
 ) -> Result<Arc<dyn ServerCertVerifier>> {
 	let cannot = |e: &dyn std::fmt::Display| err!("TLS to the database: {e}");
-	match roots {
-		| Roots::System => rustls_platform_verifier::Verifier::new(provider.clone())
-			.map(|v| Arc::new(v) as Arc<dyn ServerCertVerifier>)
-			.map_err(|e| cannot(&e)),
+	let verifier: Arc<dyn ServerCertVerifier> = match roots {
+		| Roots::System => Arc::new(
+			rustls_platform_verifier::Verifier::new(provider.clone()).map_err(|e| cannot(&e))?,
+		),
 		| Roots::File(path) => {
+			let shown = path.display();
 			let unreadable =
-				|e: &dyn std::fmt::Display| cannot(&format!("sslrootcert {path:?}: {e}"));
+				|e: &dyn std::fmt::Display| cannot(&format!("sslrootcert {shown}: {e}"));
 			let mut store = RootCertStore::empty();
 			for cert in CertificateDer::pem_file_iter(path).map_err(|e| unreadable(&e))? {
 				let cert = cert.map_err(|e| unreadable(&e))?;
@@ -69,10 +70,11 @@ fn verifier(
 
 			WebPkiServerVerifier::builder_with_provider(Arc::new(store), provider.clone())
 				.build()
-				.map(|v| v as Arc<dyn ServerCertVerifier>)
-				.map_err(|e| cannot(&e))
+				.map_err(|e| cannot(&e))?
 		},
-	}
+	};
+
+	Ok(verifier)
 }
 
 impl MakeTlsConnect<tokio_postgres::Socket> for MakeRustls {
