@@ -115,6 +115,106 @@ pub struct Args {
 	#[arg(long, num_args(0))]
 	pub console: bool,
 
+	#[cfg(feature = "synapse_import")]
+	/// Import a stopped Synapse server into this new database, then exit. The
+	/// value is Synapse's homeserver.yaml; its database is --synapse-db.
+	#[arg(
+		long,
+		requires = "synapse_db",
+		conflicts_with_all = [
+			"config_command",
+			"health_check",
+			"read_only",
+			"maintenance",
+			"restore_backup",
+			"execute",
+		],
+	)]
+	pub import_synapse: Option<PathBuf>,
+
+	#[cfg(feature = "synapse_import")]
+	/// Synapse's PostgreSQL database for --import-synapse, as a libpq connection
+	/// string or `postgresql://` URL. Port a SQLite one with synapse_port_db.
+	/// The connection is not encrypted; use a local or otherwise trusted link.
+	#[arg(
+		long,
+		env = "TUWUNEL_SYNAPSE_DB",
+		hide_env_values = true,
+		requires = "import_synapse"
+	)]
+	pub synapse_db: Option<String>,
+
+	#[cfg(feature = "synapse_import")]
+	/// For --import-synapse of a Synapse that delegated logins to the Matrix
+	/// Authentication Service: MAS's PostgreSQL database, like --synapse-db.
+	#[arg(
+		long,
+		env = "TUWUNEL_MAS_DB",
+		hide_env_values = true,
+		requires_all = ["import_synapse", "mas_config"],
+	)]
+	pub mas_db: Option<String>,
+
+	#[cfg(feature = "synapse_import")]
+	/// MAS's config.yaml, with --mas-db.
+	#[arg(long, requires = "mas_db")]
+	pub mas_config: Option<PathBuf>,
+
+	#[cfg(feature = "synapse_import")]
+	/// Rehearse --import-synapse in a throwaway database beside this one
+	/// (database_path with ".dry-run" appended), deleted afterwards. Media files
+	/// are only checked, not copied.
+	#[arg(
+		long,
+		requires = "import_synapse",
+		conflicts_with = "import_resume"
+	)]
+	pub import_dry_run: bool,
+
+	#[cfg(feature = "synapse_import")]
+	/// Continue an --import-synapse that stopped partway.
+	#[arg(long, requires = "import_synapse")]
+	pub import_resume: bool,
+
+	#[cfg(feature = "synapse_import")]
+	/// Write the --import-synapse report to this file, as JSON.
+	#[arg(long, requires = "import_synapse")]
+	pub import_report: Option<PathBuf>,
+
+	#[cfg(feature = "synapse_import")]
+	/// After --import-synapse, compare Synapse's database with the imported
+	/// data; exit with an error on any mismatch.
+	#[arg(long, requires = "import_synapse")]
+	pub import_verify: bool,
+
+	#[cfg(feature = "synapse_import")]
+	/// Only verify an earlier --import-synapse: open this database read-only,
+	/// compare it with Synapse's, and exit with an error on any mismatch.
+	#[arg(
+		long,
+		requires = "import_synapse",
+		conflicts_with_all = ["import_dry_run", "import_resume", "import_report"],
+	)]
+	pub import_verify_only: bool,
+
+	#[cfg(feature = "synapse_import")]
+	/// Write the verification to this file as JSON, and its summary beside it
+	/// as .txt.
+	#[arg(long, requires = "import_synapse")]
+	pub import_verify_report: Option<PathBuf>,
+
+	#[cfg(feature = "synapse_import")]
+	/// Events per room the verification re-checks in depth (JSON, reference
+	/// hash, signatures, auth chain), and media files compared byte for byte;
+	/// 0 checks every one.
+	#[arg(long, default_value_t = 32)]
+	pub import_verify_sample: usize,
+
+	#[cfg(feature = "synapse_import")]
+	/// Picks the verification's sample; the same seed checks the same events.
+	#[arg(long, default_value = "tuwunel")]
+	pub import_verify_seed: String,
+
 	/// Execute console command automatically after startup.
 	#[arg(long)]
 	pub execute: Vec<String>,
@@ -467,14 +567,46 @@ pub fn update(mut config: Figment, args: &Args) -> Result<Figment> {
 		config = config.join((RESTORE_KEY, backup_id));
 	}
 
-	if args.read_only {
+	#[cfg(feature = "synapse_import")]
+	let verify_only = args.import_verify_only;
+	#[cfg(not(feature = "synapse_import"))]
+	let verify_only = false;
+
+	if args.read_only || verify_only {
 		config = config.join(("rocksdb.read_only", true));
 	}
 
-	if args.maintenance || args.read_only {
+	// A fresh database's first start still runs a migration that writes, which read-only panics on.
+	if verify_only {
+		config = config.join(("database_migrations", false));
+	}
+
+	#[cfg(feature = "synapse_import")]
+	let importing = args.import_synapse.is_some();
+	#[cfg(not(feature = "synapse_import"))]
+	let importing = false;
+
+	if args.maintenance || args.read_only || importing {
 		config = config.join(("maintenance", true));
 		config = config.join(("listening", false));
 		config = config.join(("sending.startup_netburst", false));
+	}
+
+	#[cfg(feature = "synapse_import")]
+	if args.import_dry_run {
+		let database_path = config
+			.extract_inner::<PathBuf>("database_path")
+			.map_err(|e| err!(Config("database_path", "{e}")))?;
+
+		// From the file name, so a trailing slash can't put it inside the real database.
+		let mut name = database_path
+			.file_name()
+			.ok_or_else(|| err!(Config("database_path", "names no directory")))?
+			.to_owned();
+
+		name.push(".dry-run");
+		// merge, not join: join keeps the configured value.
+		config = config.merge(("database_path", database_path.with_file_name(name)));
 	}
 
 	#[cfg(feature = "console")]

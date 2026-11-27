@@ -276,6 +276,16 @@ pub fn schedule(&self, event: &Event, txn: Option<RoomTxn<'_>>) -> DelayId {
 	delay_id
 }
 
+/// Stores a scheduled event under a `delay_id` another server issued, so its
+/// client can still restart, cancel or send it.
+///
+/// Storing the same event again, as a resumed import does, changes nothing.
+#[implement(Service)]
+pub fn schedule_with_id(&self, delay_id: &str, event: &Event) {
+	self.insert(delay_id, event, None);
+	self.wake.notify_one();
+}
+
 /// Reads a scheduled or finalised event, as missing unless `owner` scheduled
 /// it.
 ///

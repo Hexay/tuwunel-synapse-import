@@ -1,4 +1,5 @@
 use std::{
+	borrow::Cow,
 	net::IpAddr,
 	time::{Duration, SystemTime},
 };
@@ -31,6 +32,9 @@ use tuwunel_core::{
 use tuwunel_database::{Cbor, Deserialized, Ignore, Interfix, Json, Txn};
 
 use super::DeviceListChange;
+
+#[cfg(test)]
+mod imported_refresh_tests;
 
 pub(super) type DeviceLock = MutexMapGuard<(OwnedUserId, OwnedDeviceId), ()>;
 type AccessToken = SmallString<[u8; TOKEN_LENGTH]>;
@@ -932,9 +936,13 @@ pub enum RefreshToken {
 ///
 /// A current token carries its own expiry, and the one retained spent token its
 /// successor, with that successor's expiry when `grace` is set. A grace replay
-/// whose successor no longer resolves is unknown, as is anything else.
+/// whose successor no longer resolves is unknown, as is anything else. A token
+/// is looked up under its [`refresh_token_key`].
 #[implement(super::Service)]
 pub async fn classify_refresh_token(&self, presented: &str) -> RefreshToken {
+	let key = refresh_token_key(presented);
+	let presented = key.as_ref();
+
 	// The current refresh token resolves and matches the device's active
 	// pointer (an access token resolves but will not match).
 	if let Ok((user_id, device_id, expires_at)) = self.find_from_token(presented).await {
@@ -1012,6 +1020,21 @@ pub async fn classify_refresh_token(&self, presented: &str) -> RefreshToken {
 #[must_use]
 pub fn generate_refresh_token() -> String {
 	format!("{REFRESH_TOKEN_PREFIX}{}", string_array::<TOKEN_LENGTH>())
+}
+
+/// The key a refresh token is stored and classified under.
+///
+/// A refresh token issued by another server, such as Synapse's `syr_` or
+/// MAS's `mar_`, is stored behind [`REFRESH_TOKEN_PREFIX`], so bearer
+/// authentication refuses it as it refuses ours, while its client still
+/// presents it bare for refreshing.
+#[must_use]
+pub fn refresh_token_key(token: &str) -> Cow<'_, str> {
+	if token.starts_with(REFRESH_TOKEN_PREFIX) {
+		Cow::Borrowed(token)
+	} else {
+		Cow::Owned(format!("{REFRESH_TOKEN_PREFIX}{token}"))
+	}
 }
 
 #[implement(super::Service)]

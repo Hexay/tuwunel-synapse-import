@@ -404,7 +404,11 @@ async fn verify_credentials(
 		return Err(invalid());
 	}
 
-	verify_password(password, &hash).map_err(|_| invalid())?;
+	let hash = services
+		.users
+		.verify_and_upgrade_password(&user_id, password, &hash)
+		.await
+		.map_err(|_| invalid())?;
 
 	services
 		.login_ratelimit

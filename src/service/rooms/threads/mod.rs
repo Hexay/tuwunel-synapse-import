@@ -376,7 +376,7 @@ impl Service {
 	/// relation row of the root, so the caller holds the room lock but no sequence
 	/// permit. A failed read leaves the replies recorded before it.
 	#[tracing::instrument(level = "debug", skip(self))]
-	pub(crate) async fn adopt_replies(&self, root_event_id: &EventId) -> Result {
+	pub async fn adopt_replies(&self, root_event_id: &EventId) -> Result {
 		let root_id = self
 			.services
 			.timeline

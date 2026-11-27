@@ -4,6 +4,8 @@
 //! dedicated settings. Access controls apply to remote server
 //! communication.
 
+use std::path::PathBuf;
+
 use regex::RegexSet;
 use ruma::OwnedServerName;
 use serde::Deserialize;
@@ -155,6 +157,25 @@ pub struct Federation {
 	/// legacy: enforce_stripped_state_pdu_validation
 	#[serde(default)]
 	pub enforce_stripped_state_pdu_validation: bool,
+
+	/// Path to a file holding this server's federation signing key, in the
+	/// format of Synapse's `signing_key_path`.
+	///
+	/// The first non-empty line is `ed25519 <version> <base64 seed>`. The key
+	/// keeps its `ed25519:<version>` key ID, so a server moving from Synapse
+	/// keeps the identity other servers know it by. Like Synapse, tuwunel
+	/// signs with the first key; further keys are ignored with a warning.
+	///
+	/// The key is saved to the database on first start, and later starts
+	/// refuse to run if the database holds a different key, rather than
+	/// replace it. The file is read on every start and a missing file stops
+	/// the server; unset the option to stop reading it. Keep the file
+	/// readable only by tuwunel.
+	///
+	/// example: "/etc/tuwunel/signing.key"
+	///
+	/// legacy: signing_key_path
+	pub signing_key_path: Option<PathBuf>,
 
 	/// Settings for federation fanout.
 	///
@@ -490,6 +511,7 @@ impl Default for Federation {
 			forbidden_remote_server_names: Default::default(),
 			allowed_remote_server_names_experimental: Default::default(),
 			enforce_stripped_state_pdu_validation: Default::default(),
+			signing_key_path: None,
 			fanout: Fanout::default(),
 			history: History::default(),
 			keys: Keys::default(),

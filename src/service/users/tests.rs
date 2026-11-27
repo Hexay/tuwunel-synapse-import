@@ -2,7 +2,9 @@ use std::{collections::BTreeMap, iter::once, sync::Arc, time::Duration};
 
 use futures::{StreamExt, TryStreamExt, future::join, pin_mut, poll};
 use ruma::{
-	DeviceId, OneTimeKeyAlgorithm, OneTimeKeyId, OwnedOneTimeKeyId, UInt, UserId, device_id,
+	DeviceId, OneTimeKeyAlgorithm, OneTimeKeyId, OwnedOneTimeKeyId, UInt, UserId,
+	api::client::filter::FilterDefinition,
+	device_id,
 	encryption::OneTimeKey,
 	serde::{Base64, Raw, base64::Standard},
 	signatures::{Ed25519KeyPair, KeyPair, to_canonical_json_string_for_signing},
@@ -819,4 +821,27 @@ fn signed_cross_signing_key(
 async fn lock_key_row(users: &Service, (user_id, key_id): (&UserId, &str)) -> DeviceLock {
 	// Key rows share the device lock, keyed by key ID.
 	users.lock_device(user_id, key_id.into()).await
+}
+
+#[tokio::test]
+async fn filter_set_under_chosen_id_replaces_it() -> Result {
+	let Some(fixture) = fixture(Figment::new()).await? else {
+		return Ok(());
+	};
+
+	let users = &fixture.services.users;
+	let user_id = user_id!("@filters:localhost");
+	let filter = |field: &str| FilterDefinition {
+		event_fields: Some(vec![field.to_owned()]),
+		..FilterDefinition::default()
+	};
+
+	users.set_filter(user_id, "42", &filter("type"));
+	users.set_filter(user_id, "42", &filter("content"));
+
+	let stored = users.get_filter(user_id, "42").await?;
+	assert_eq!(stored.event_fields, Some(vec!["content".to_owned()]));
+	users.get_filter(user_id, "43").await.unwrap_err();
+
+	Ok(())
 }

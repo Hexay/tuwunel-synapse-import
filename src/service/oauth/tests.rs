@@ -4,12 +4,15 @@ use std::{
 };
 
 use futures::TryStreamExt;
-use ruma::user_id;
+use ruma::{UserId, user_id};
 use serde_json::{Value as JsonValue, from_value, json};
 use tuwunel_core::{Result, config::Figment, result::NotFound};
 use tuwunel_database::{Cbor, deserialize_from_slice, serialize_to_vec};
 
-use super::{Deletions, Ratelimiter, Session, TokenResponse, UserInfo, check_bucket_at};
+use super::{
+	Deletions, Provider, Ratelimiter, Session, TokenResponse, UserInfo, check_bucket_at,
+	sessions::Adoption,
+};
 use crate::test_utils::fixture;
 
 #[test]
@@ -264,4 +267,39 @@ fn stored_userinfo_decodes_with_or_without_email_verified() {
 
 		assert_eq!(decoded.email_verified, email_verified);
 	}
+}
+
+#[tokio::test]
+async fn adopting_a_subject_refuses_unusable_users_and_taken_keys() -> Result {
+	let Some(fixture) = fixture(Figment::new()).await? else {
+		return Ok(());
+	};
+
+	let services = &fixture.services;
+	let sessions = &services.oauth.sessions;
+	let provider: Provider = from_value(json!({
+		"brand": "keycloak",
+		"client_id": "tuwunel",
+		"issuer_url": "https://idp.example/",
+	}))?;
+
+	let (alice, bob) = (user_id!("@alice:localhost"), user_id!("@bob:localhost"));
+	services.users.create(alice, None, None).await?;
+	services.users.create(bob, None, None).await?;
+
+	let server_user: &UserId = &services.globals.server_user;
+	let nobody = user_id!("@nobody:localhost");
+	let adopt = async |user_id: &UserId| {
+		sessions
+			.adopt_subject(&provider, "s1", user_id)
+			.await
+	};
+
+	assert_eq!(adopt(server_user).await?, Adoption::Absent);
+	assert_eq!(adopt(nobody).await?, Adoption::Absent);
+	assert_eq!(adopt(alice).await?, Adoption::Adopted);
+	assert_eq!(adopt(alice).await?, Adoption::AlreadyBound);
+	assert_eq!(adopt(bob).await?, Adoption::Collision);
+
+	Ok(())
 }
