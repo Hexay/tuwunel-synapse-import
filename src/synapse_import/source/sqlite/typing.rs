@@ -138,9 +138,9 @@ mod tests {
 		assert_eq!(Declared::Integer.mismatch(&Value::Real(1.5)), Some("a real number"));
 		assert_eq!(Declared::Text.mismatch(&Value::Bytes(b"ok".to_vec())), None);
 		assert_eq!(
-			Declared::Text.mismatch(&Value::Bytes(vec![0xff])),
+			Declared::Text.mismatch(&Value::Bytes(vec![0xFF])),
 			Some("bytes that aren't UTF-8")
 		);
-		assert_eq!(Declared::Any.mismatch(&Value::Bytes(vec![0xff])), None);
+		assert_eq!(Declared::Any.mismatch(&Value::Bytes(vec![0xFF])), None);
 	}
 }

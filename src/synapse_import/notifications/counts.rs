@@ -2,7 +2,6 @@
 //! room and thread, as Synapse's sync would have reported them.
 
 use ruma::{EventId, OwnedEventId, OwnedRoomId};
-use crate::source::Row;
 use tuwunel_core::{Result, err};
 use tuwunel_service::Services;
 
@@ -10,6 +9,7 @@ use super::super::{
 	Report,
 	source::{Source, user_id},
 };
+use crate::source::Row;
 
 /// Synapse's `_get_unread_counts_by_receipt_txn` for every joined user and room
 /// at once (see its comments for the reasoning). A thread is read up to its

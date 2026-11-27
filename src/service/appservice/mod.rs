@@ -179,7 +179,6 @@ impl Service {
 	}
 
 	async fn load_registration_info(&self, registration_info: RegistrationInfo) -> Result {
-
 		let id = registration_info.registration.id.clone();
 
 		if let Some(scope) = registration_info.unknown_scope() {

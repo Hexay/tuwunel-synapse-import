@@ -18,7 +18,6 @@ use std::{collections::HashMap, pin::pin};
 
 use futures::TryStreamExt;
 use ruma::{OwnedEventId, api::client::push::ProfileTag, push::Actions};
-use crate::source::Row;
 use tuwunel_core::{Err, Result, err};
 use tuwunel_matrix::{PduCount, PduId};
 use tuwunel_service::{Services, pusher::Notified, rooms::short::ShortRoomId};
@@ -27,6 +26,7 @@ use super::{
 	Report,
 	source::{Source, user_id},
 };
+use crate::source::Row;
 
 /// What Synapse stores as the empty string: its usual actions, by whether
 /// they highlight.

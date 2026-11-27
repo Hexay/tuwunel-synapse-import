@@ -7,12 +7,12 @@ mod config;
 pub(super) mod sessions;
 pub(super) mod users;
 
-use crate::source::Row;
 use tuwunel_core::{Result, err};
 use tuwunel_service::Services;
 
 use self::config::MasConfig;
 use super::{Import, Report, source::Source};
+use crate::source::Row;
 
 pub(super) struct Mas {
 	pub(super) source: Source,

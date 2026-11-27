@@ -85,11 +85,11 @@ use std::path::PathBuf;
 use tuwunel_core::{Err, Result, info};
 use tuwunel_service::Services;
 
+use self::{config::SynapseConfig, mas::Mas, source::Source};
 pub use self::{
 	import::{DEFAULT_ROOM_WORKERS, Import},
 	report::Report,
 };
-use self::{config::SynapseConfig, mas::Mas, source::Source};
 
 const STARTED_MARKER: &str = "synapse_import";
 const FINISHED_MARKER: &str = "synapse_import_finished";

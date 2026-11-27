@@ -134,7 +134,8 @@ mod tests {
 			 CREATE TABLE device_federation_outbox (stream_id BIGINT);
 			 CREATE TABLE stream_positions (stream_name TEXT, instance_name TEXT, stream_id BIGINT);
 			 INSERT INTO device_inbox VALUES (1000006);
-			 INSERT INTO stream_positions VALUES ('to_device', 'master', 1000015), ('events', 'master', 9e9);",
+			 INSERT INTO stream_positions VALUES ('to_device', 'master', 1000015), ('events', 'master', \
+			 9e9);",
 		);
 
 		let position = issued_to_device_position(&db.source().await)

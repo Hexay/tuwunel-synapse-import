@@ -6,7 +6,6 @@ use std::{path::Path, pin::pin};
 
 use futures::TryStreamExt;
 use ruma::{Mxc, ServerName};
-use crate::source::Row;
 use tuwunel_core::{Err, Result, err};
 use tuwunel_service::Services;
 
@@ -16,6 +15,7 @@ use super::{
 	presync,
 	source::Source,
 };
+use crate::source::Row;
 
 pub(super) async fn import(
 	services: &Services,

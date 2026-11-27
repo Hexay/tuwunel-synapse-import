@@ -73,7 +73,10 @@ impl Postgres {
 	}
 
 	pub(super) async fn rows(&self, sql: &str, params: &[&dyn Param]) -> Result<Vec<Row>> {
-		let params: Vec<_> = params.iter().map(|param| param.postgres()).collect();
+		let params: Vec<_> = params
+			.iter()
+			.map(|param| param.postgres())
+			.collect();
 
 		self.client
 			.query(sql, &params)

@@ -90,6 +90,6 @@ mod tests {
 
 	#[test]
 	fn hex_is_lowercase() {
-		assert_eq!(hex(&[0x00, 0xab, 0xff]), "00abff");
+		assert_eq!(hex(&[0x00, 0xAB, 0xFF]), "00abff");
 	}
 }

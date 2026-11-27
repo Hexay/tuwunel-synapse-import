@@ -12,8 +12,8 @@ use tuwunel_core::{Err, Result, info, warn};
 use tuwunel_service::Services;
 
 use self::problems::{
-	auth_problem, partial_state_problem, schema_problem, server_name_problem, signing_key_problem,
-	target_problems, unfinished_problem,
+	auth_problem, partial_state_problem, schema_problem, server_name_problem,
+	signing_key_problem, target_problems, unfinished_problem,
 };
 use super::{config::SynapseConfig, mas::Mas, source::Source};
 

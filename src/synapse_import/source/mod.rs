@@ -100,7 +100,10 @@ impl Source {
 			| None => None,
 		};
 
-		Ok(Self { backend: self.backend.fork().await?, state })
+		Ok(Self {
+			backend: self.backend.fork().await?,
+			state,
+		})
 	}
 
 	/// Synapse's database, as [`locate`] reads `url`. The import can never write
@@ -108,7 +111,8 @@ impl Source {
 	pub(super) async fn connect(url: &str) -> Result<Self> {
 		let backend = match locate(url)? {
 			| Location::Sqlite(path) => Backend::Sqlite(Sqlite::connect(&path).await?),
-			| Location::Postgres(url) => Backend::Postgres(Box::new(Postgres::connect(&url).await?)),
+			| Location::Postgres(url) =>
+				Backend::Postgres(Box::new(Postgres::connect(&url).await?)),
 		};
 
 		Ok(Self { backend, state: None })
@@ -191,7 +195,10 @@ impl Source {
 			| Dialect::Sqlite => "SELECT 1 FROM pragma_table_info($1) WHERE name = $2",
 		};
 
-		Ok(!self.rows(sql, &[&table, &column]).await?.is_empty())
+		Ok(!self
+			.rows(sql, &[&table, &column])
+			.await?
+			.is_empty())
 	}
 
 	/// `column` if `table` has it, otherwise `fallback`, for a SELECT list.

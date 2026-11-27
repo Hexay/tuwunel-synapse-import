@@ -70,7 +70,13 @@ async fn streams_while_looking_up() {
 
 	let mut names = Vec::new();
 	while let Some(row) = stream.try_next().await.expect("a row") {
-		assert_eq!(source.count("users").await.expect("a lookup meanwhile"), 3);
+		assert_eq!(
+			source
+				.count("users")
+				.await
+				.expect("a lookup meanwhile"),
+			3
+		);
 		names.push(row.get::<_, String>(0));
 	}
 
@@ -87,7 +93,10 @@ async fn stream_reports_a_failing_query() {
 		.await
 		.expect("the stream opens");
 
-	let error = stream.try_next().await.expect_err("the query fails");
+	let error = stream
+		.try_next()
+		.await
+		.expect_err("the query fails");
 	assert!(error.to_string().contains("nowhere"), "{error}");
 }
 
@@ -98,8 +107,18 @@ async fn finds_tables_and_columns() {
 
 	assert!(source.has_table("users").await.expect("checks"));
 	assert!(!source.has_table("rooms").await.expect("checks"));
-	assert!(source.has_column("users", "locked").await.expect("checks"));
-	assert!(!source.has_column("users", "suspended").await.expect("checks"));
+	assert!(
+		source
+			.has_column("users", "locked")
+			.await
+			.expect("checks")
+	);
+	assert!(
+		!source
+			.has_column("users", "suspended")
+			.await
+			.expect("checks")
+	);
 	assert_eq!(
 		source
 			.column_or("users", "suspended", "FALSE")
@@ -153,10 +172,8 @@ async fn refuses_a_database_with_unwritten_changes() {
 
 #[tokio::test]
 async fn refuses_a_file_that_isnt_sqlite() {
-	let path = std::env::temp_dir().join(format!(
-		"tuwunel-synapse-import-notsqlite-{}.db",
-		std::process::id()
-	));
+	let path = std::env::temp_dir()
+		.join(format!("tuwunel-synapse-import-notsqlite-{}.db", std::process::id()));
 	std::fs::write(&path, b"homeserver.yaml, not a database, but long enough to be a header")
 		.expect("a file");
 
@@ -226,7 +243,12 @@ async fn refuses_a_missing_file() {
 		.err()
 		.expect("no database");
 
-	assert!(error.to_string().contains("/no/such/homeserver.db"), "{error}");
+	assert!(
+		error
+			.to_string()
+			.contains("/no/such/homeserver.db"),
+		"{error}"
+	);
 }
 
 #[tokio::test]

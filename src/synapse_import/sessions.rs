@@ -8,7 +8,6 @@ use ruma::{
 	DeviceId, MilliSecondsSinceUnixEpoch, OwnedDeviceId, OwnedUserId, UserId,
 	serde::Raw as RawJson,
 };
-use crate::source::Row;
 use tuwunel_core::{Result, err};
 use tuwunel_service::{
 	Services,
@@ -20,6 +19,7 @@ use super::{
 	mas::{self, Mas},
 	source::{Source, user_id},
 };
+use crate::source::Row;
 
 pub(super) struct Token {
 	pub(super) token: String,

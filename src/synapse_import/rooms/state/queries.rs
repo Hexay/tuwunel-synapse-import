@@ -39,7 +39,10 @@ pub(super) async fn prev_groups(source: &Source, pdu: &PduEvent) -> Result<Vec<O
 		return Ok(Vec::new());
 	}
 
-	let params: Vec<&dyn Param> = prevs.iter().map(|prev| -> &dyn Param { prev }).collect();
+	let params: Vec<&dyn Param> = prevs
+		.iter()
+		.map(|prev| -> &dyn Param { prev })
+		.collect();
 	let groups: HashMap<String, i64> = source
 		.rows(
 			&format!(

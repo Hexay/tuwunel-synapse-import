@@ -5,7 +5,8 @@ use super::SynapseConfig;
 fn config(extra: &str) -> SynapseConfig {
 	let yaml = format!("server_name: example.com\nsigning_key_path: keys/signing.key\n{extra}");
 
-	SynapseConfig::parse(&yaml, Path::new("/etc/synapse/homeserver.yaml")).expect("a valid config")
+	SynapseConfig::parse(&yaml, Path::new("/etc/synapse/homeserver.yaml"))
+		.expect("a valid config")
 }
 
 #[test]

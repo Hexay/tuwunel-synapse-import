@@ -217,8 +217,8 @@ fn history(keys: &Mapping, audit: &mut Audit) {
 
 	if enabled("email", "enable_notifs") {
 		audit.warnings.push(
-			"email.enable_notifs: email pushers import only with tuwunel's [global.smtp] set and \
-			 the address on the account; the report names any left out"
+			"email.enable_notifs: email pushers import only with tuwunel's [global.smtp] set \
+			 and the address on the account; the report names any left out"
 				.into(),
 		);
 	}

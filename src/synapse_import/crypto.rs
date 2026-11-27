@@ -11,7 +11,6 @@ use ruma::{
 	encryption::{CrossSigningKey, OneTimeKey},
 	serde::Raw,
 };
-use crate::source::Row;
 use tuwunel_core::{Err, Result, err};
 use tuwunel_service::Services;
 
@@ -19,6 +18,7 @@ use super::{
 	Report, failpoint,
 	source::{Source, raw_json, user_id},
 };
+use crate::source::Row;
 
 pub(super) async fn import(services: &Services, source: &Source, report: &mut Report) -> Result {
 	import_cross_signing_keys(services, source, report).await?;

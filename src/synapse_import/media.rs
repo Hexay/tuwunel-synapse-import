@@ -11,7 +11,6 @@ use std::{
 
 use futures::TryStreamExt;
 use ruma::{Mxc, UserId};
-use crate::source::Row;
 use tuwunel_core::{Err, Result, err, utils::content_disposition::make_content_disposition};
 use tuwunel_service::Services;
 
@@ -19,6 +18,7 @@ use super::{
 	Report, presync,
 	source::{Source, user_id},
 };
+use crate::source::Row;
 
 pub(super) async fn import(
 	services: &Services,

@@ -13,13 +13,14 @@ use crate::source::Row;
 /// Devices with the columns [`import`] and [`ip`] read: user, device, display
 /// name, last-seen address, last-seen time. Hidden devices are Synapse's
 /// records of cross-signing keys, not sessions.
-pub(super) const DEVICES: &str = "SELECT user_id, device_id, display_name, CASE WHEN seen_at >= \
-	coalesce(last_seen, 0) THEN seen_ip ELSE coalesce(ip, seen_ip) END, CASE WHEN seen_at >= \
-	coalesce(last_seen, 0) THEN seen_at ELSE last_seen END FROM (SELECT d.user_id, d.device_id, \
-	d.display_name, d.ip, d.last_seen, (SELECT i.ip FROM user_ips i WHERE i.user_id = d.user_id \
-	AND i.device_id = d.device_id ORDER BY i.last_seen DESC LIMIT 1) AS seen_ip, (SELECT \
-	max(i.last_seen) FROM user_ips i WHERE i.user_id = d.user_id AND i.device_id = d.device_id) \
-	AS seen_at FROM devices d WHERE NOT coalesce(d.hidden, false)) d ORDER BY user_id, device_id";
+pub(super) const DEVICES: &str =
+	"SELECT user_id, device_id, display_name, CASE WHEN seen_at >= coalesce(last_seen, 0) THEN \
+	 seen_ip ELSE coalesce(ip, seen_ip) END, CASE WHEN seen_at >= coalesce(last_seen, 0) THEN \
+	 seen_at ELSE last_seen END FROM (SELECT d.user_id, d.device_id, d.display_name, d.ip, \
+	 d.last_seen, (SELECT i.ip FROM user_ips i WHERE i.user_id = d.user_id AND i.device_id = \
+	 d.device_id ORDER BY i.last_seen DESC LIMIT 1) AS seen_ip, (SELECT max(i.last_seen) FROM \
+	 user_ips i WHERE i.user_id = d.user_id AND i.device_id = d.device_id) AS seen_at FROM \
+	 devices d WHERE NOT coalesce(d.hidden, false)) d ORDER BY user_id, device_id";
 
 /// A device Synapse never saw keeps the import's time.
 pub(super) async fn import(

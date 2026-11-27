@@ -7,7 +7,6 @@ use futures::TryStreamExt;
 use ruma::{OwnedRoomId, UserId, api::client::backup::KeyBackupData, serde::Raw};
 use serde::Serialize;
 use serde_json::value::{RawValue, to_raw_value};
-use crate::source::Row;
 use tuwunel_core::{Result, err, utils::IterStream};
 use tuwunel_service::Services;
 
@@ -15,6 +14,7 @@ use super::{
 	Report,
 	source::{Source, json_column, user_id},
 };
+use crate::source::Row;
 
 /// Keys handed to tuwunel at once, which bounds what a user's backup holds in
 /// memory.

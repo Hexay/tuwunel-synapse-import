@@ -118,10 +118,7 @@ impl Sqlite {
 		});
 
 		Ok(futures::stream::unfold(receiver, async |mut receiver| {
-			receiver
-				.recv()
-				.await
-				.map(|row| (row, receiver))
+			receiver.recv().await.map(|row| (row, receiver))
 		}))
 	}
 
@@ -175,7 +172,8 @@ fn open(path: &Path) -> Result<Connection> {
 			|context| {
 				Ok(match context.get_raw(0) {
 					| ValueRef::Null => None,
-					| ValueRef::Text(bytes) | ValueRef::Blob(bytes) => Some(hex(&Md5::digest(bytes))),
+					| ValueRef::Text(bytes) | ValueRef::Blob(bytes) =>
+						Some(hex(&Md5::digest(bytes))),
 					| ValueRef::Integer(n) => Some(hex(&Md5::digest(n.to_string()))),
 					| ValueRef::Real(n) => Some(hex(&Md5::digest(n.to_string()))),
 				})

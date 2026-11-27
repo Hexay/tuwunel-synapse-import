@@ -33,9 +33,10 @@ pub(super) async fn unplaceable(ctx: &Ctx<'_>, event_id: &str) -> Result<Option<
 		.source
 		.state()
 		.rows(
-			"WITH RECURSIVE chain(id) AS (SELECT CAST($1 AS BIGINT) UNION SELECT e.prev_state_group \
-			 FROM chain JOIN state_group_edges e ON e.state_group = chain.id) SELECT id, EXISTS \
-			 (SELECT 1 FROM state_groups g WHERE g.id = chain.id) FROM chain",
+			"WITH RECURSIVE chain(id) AS (SELECT CAST($1 AS BIGINT) UNION SELECT \
+			 e.prev_state_group FROM chain JOIN state_group_edges e ON e.state_group = \
+			 chain.id) SELECT id, EXISTS (SELECT 1 FROM state_groups g WHERE g.id = chain.id) \
+			 FROM chain",
 			&[&group],
 		)
 		.await?;

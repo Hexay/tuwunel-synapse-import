@@ -37,9 +37,9 @@ use ruma::{
 use tuwunel_core::{Err, Result, utils::deadline_has_passed};
 use tuwunel_service::{Services, appservice::RegistrationInfo};
 
+use self::appservice::appservice_ip_check;
 pub(super) use self::dispatch::{AuthDispatch, Scheme};
 pub use self::uiaa::auth_uiaa;
-use self::appservice::appservice_ip_check;
 use super::request::Request;
 
 pub(super) enum Token {

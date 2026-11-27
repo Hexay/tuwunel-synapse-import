@@ -24,11 +24,11 @@ pub(crate) use self::{
 	events::{convert, soft_failed, timeline},
 	out_of_band::OUT_OF_BAND,
 };
-use crate::source::Row;
 use super::{
 	Report, marker_present,
 	source::{Source, user_id},
 };
+use crate::source::Row;
 
 pub(super) async fn import(
 	services: &Services,

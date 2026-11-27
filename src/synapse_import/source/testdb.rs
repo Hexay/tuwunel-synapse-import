@@ -9,14 +9,14 @@ pub(crate) struct TempDb(PathBuf);
 
 impl TempDb {
 	pub(crate) fn new(name: &str, sql: &str) -> Self {
-		let path = std::env::temp_dir().join(format!(
-			"tuwunel-synapse-import-{name}-{}.db",
-			std::process::id()
-		));
+		let path = std::env::temp_dir()
+			.join(format!("tuwunel-synapse-import-{name}-{}.db", std::process::id()));
 		std::fs::remove_file(&path).ok();
 
 		let connection = rusqlite::Connection::open(&path).expect("a new database");
-		connection.execute_batch(sql).expect("the test schema");
+		connection
+			.execute_batch(sql)
+			.expect("the test schema");
 		drop(connection);
 
 		Self(path)

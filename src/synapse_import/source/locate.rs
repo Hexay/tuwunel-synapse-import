@@ -34,7 +34,11 @@ pub(super) fn locate(db: &str) -> Result<Location> {
 	}
 
 	// Not echoed unless it looks like a path: it may be a mistyped password.
-	if db.contains('/') || path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("db")) {
+	if db.contains('/')
+		|| path
+			.extension()
+			.is_some_and(|ext| ext.eq_ignore_ascii_case("db"))
+	{
 		return Err!("No SQLite database at {db}: no such file");
 	}
 
@@ -58,7 +62,11 @@ mod tests {
 
 	#[test]
 	fn postgres_by_url_or_key_value() {
-		for db in ["postgresql://synapse@localhost/synapse", "postgres://h/db", "host=/run dbname=s"] {
+		for db in [
+			"postgresql://synapse@localhost/synapse",
+			"postgres://h/db",
+			"host=/run dbname=s",
+		] {
 			assert_eq!(locate(db).expect("PostgreSQL"), Location::Postgres(db.into()));
 		}
 	}
@@ -79,16 +87,27 @@ mod tests {
 	#[test]
 	fn refuses_what_names_neither() {
 		let missing = locate("/no/such/homeserver.db").expect_err("no file");
-		assert!(missing.to_string().contains("/no/such/homeserver.db"), "{missing}");
+		assert!(
+			missing
+				.to_string()
+				.contains("/no/such/homeserver.db"),
+			"{missing}"
+		);
 
 		let scheme = locate("sqlite:/no/such.db").expect_err("no file");
 		assert!(scheme.to_string().contains("No SQLite database"), "{scheme}");
 
-		let dir = locate(&format!("sqlite:{}", std::env::temp_dir().display())).expect_err("a dir");
+		let dir =
+			locate(&format!("sqlite:{}", std::env::temp_dir().display())).expect_err("a dir");
 		assert!(dir.to_string().contains("not a file"), "{dir}");
 
 		let neither = locate("hunter2").expect_err("neither");
 		assert!(!neither.to_string().contains("hunter2"), "{neither}");
-		assert!(neither.to_string().contains("must be a SQLite file"), "{neither}");
+		assert!(
+			neither
+				.to_string()
+				.contains("must be a SQLite file"),
+			"{neither}"
+		);
 	}
 }
