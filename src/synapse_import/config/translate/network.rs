@@ -7,7 +7,6 @@ use url::Url;
 
 use self::services::{turn, url_previews};
 use super::{Out, string, strings};
-use crate::config::units::{duration_ms, size};
 
 pub(super) fn translate(out: &mut Out<'_>) {
 	identity(out);
