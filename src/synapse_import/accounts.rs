@@ -56,7 +56,7 @@ pub(super) async fn mas_users(
 }
 
 /// Every Synapse user: name, password hash, admin, deactivated, guest, locked,
-/// suspended, shadow-banned, unapproved.
+/// suspended, shadow-banned, unapproved, erased.
 pub(super) async fn user_rows(source: &Source) -> Result<Vec<Row>> {
 	let suspended = source
 		.column_or("users", "suspended", "FALSE")
@@ -66,8 +66,8 @@ pub(super) async fn user_rows(source: &Source) -> Result<Vec<Row>> {
 		.rows(
 			&format!(
 				"SELECT name, password_hash, admin <> 0, deactivated <> 0, is_guest <> 0, \
-				 locked, {suspended}, shadow_banned IS TRUE, approved IS FALSE FROM users ORDER \
-				 BY name"
+				 locked, {suspended}, shadow_banned IS TRUE, approved IS FALSE, EXISTS (SELECT 1 \
+				 FROM erased_users e WHERE e.user_id = users.name) FROM users ORDER BY name"
 			),
 			&[],
 		)
@@ -102,6 +102,18 @@ pub(super) fn auth(
 	}
 }
 
+/// Whether Synapse erased the user's messages (GDPR erasure).
+pub(super) fn erased(row: &Row) -> bool { row.get(9) }
+
+/// Their events are already stored pruned (see `rooms::events::convert`); the
+/// mark also serves them pruned over federation and shows in the admin API.
+fn import_erased(services: &Services, row: &Row, user_id: &UserId, report: &mut Report) {
+	if erased(row) {
+		services.users.set_erased(user_id);
+		Report::count(&mut report.erased);
+	}
+}
+
 /// Creates the user unless an interrupted run already did, then applies the
 /// rest every time, so a resumed phase leaves no user half imported.
 async fn import_user(
@@ -122,6 +134,7 @@ async fn import_user(
 			services.users.create(user_id, None, None).await?;
 		}
 
+		import_erased(services, row, user_id, report);
 		Report::count(&mut report.deactivated);
 		return Ok(());
 	}
@@ -155,6 +168,7 @@ async fn import_user(
 	}
 
 	import_moderation(services, row, user_id, auth.locked, report);
+	import_erased(services, row, user_id, report);
 	Report::count(&mut report.users);
 	Ok(())
 }

@@ -128,6 +128,7 @@ pub struct Report {
 	pub server_keys: usize,
 	pub users: usize,
 	pub deactivated: usize,
+	pub erased: usize,
 	pub admins: usize,
 	pub locked: usize,
 	pub suspended: usize,

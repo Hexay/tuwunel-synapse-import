@@ -138,7 +138,7 @@ read-only transaction, so neither database is written.
 
 It checks, Synapse against Tuwunel:
 
-- users (and their deactivated, admin, locked and suspended flags), profiles,
+- users (and their deactivated, erased, admin, locked and suspended flags), profiles,
   devices, and that each device's access token still signs in as it;
 - device keys, cross-signing keys, one-time key counts, unused fallback
   keys, key backup versions and their key counts;
