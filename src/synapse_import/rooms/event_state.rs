@@ -6,7 +6,10 @@ use std::{collections::HashMap, sync::Arc};
 
 use ruma::{EventId, RoomId};
 use tuwunel_core::Result;
-use tuwunel_service::{Services, rooms::short::ShortStateHash};
+use tuwunel_service::{
+	Services,
+	rooms::{short::ShortStateHash, state_compressor::CompressedState},
+};
 
 use super::state::{Before, StateGroups};
 
@@ -15,42 +18,55 @@ pub(super) struct EventStates {
 	stored: HashMap<i64, ShortStateHash>,
 }
 
+/// An event's state before it, resolved and ready to store.
+pub(super) enum Resolved {
+	Stored(ShortStateHash),
+	State(Option<i64>, CompressedState),
+}
+
 impl EventStates {
 	pub(super) fn new(groups: StateGroups) -> Self { Self { groups, stored: HashMap::new() } }
 
-	/// Records `before` as `event_id`'s state; returns its snapshot.
+	/// Fails for this event alone, when Synapse's groups for it are broken.
+	pub(super) fn resolve(&mut self, before: Before) -> Result<Resolved> {
+		match before {
+			| Before::Computed(state) => Ok(Resolved::State(None, state)),
+			| Before::Group(group) => match self.stored.get(&group) {
+				| Some(&shortstatehash) => Ok(Resolved::Stored(shortstatehash)),
+				| None => Ok(Resolved::State(Some(group), self.groups.compressed(group)?)),
+			},
+		}
+	}
+
+	/// Records `resolved` as `event_id`'s state; returns its snapshot.
 	pub(super) async fn set(
 		&mut self,
 		services: &Services,
 		event_id: &EventId,
 		room_id: &RoomId,
-		before: Before,
+		resolved: Resolved,
 	) -> Result<ShortStateHash> {
-		let group = match before {
-			| Before::Computed(state) =>
-				return services
+		let (group, state) = match resolved {
+			| Resolved::Stored(shortstatehash) => {
+				services
 					.state
-					.set_event_state(event_id, room_id, Arc::new(state))
-					.await,
-			| Before::Group(group) => group,
+					.set_event_shortstatehash(event_id, shortstatehash)
+					.await;
+
+				return Ok(shortstatehash);
+			},
+			| Resolved::State(group, state) => (group, state),
 		};
 
-		if let Some(&shortstatehash) = self.stored.get(&group) {
-			services
-				.state
-				.set_event_shortstatehash(event_id, shortstatehash)
-				.await;
-
-			return Ok(shortstatehash);
-		}
-
-		let state = self.groups.compressed(group)?;
 		let shortstatehash = services
 			.state
 			.set_event_state(event_id, room_id, Arc::new(state))
 			.await?;
 
-		self.stored.insert(group, shortstatehash);
+		if let Some(group) = group {
+			self.stored.insert(group, shortstatehash);
+		}
+
 		Ok(shortstatehash)
 	}
 }

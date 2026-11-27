@@ -118,7 +118,8 @@ async fn append_timeline(
 			.await
 			.and_then(|before| {
 				before.ok_or_else(|| err!("Synapse doesn't record the state before it"))
-			});
+			})
+			.and_then(|before| states.resolve(before));
 
 		let Some(before) = report.keep(format_args!("{room_id} event {event_id}"), before) else {
 			continue;
