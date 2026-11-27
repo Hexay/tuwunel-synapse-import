@@ -7,11 +7,13 @@ use ruma::{
 	MilliSecondsSinceUnixEpoch, OwnedEventId, ServerName, UInt, UserId, events::TimelineEventType,
 };
 use serde::Deserialize;
-use tokio_postgres::Row;
 use tuwunel_core::{Result, err};
 use tuwunel_service::{Services, delayed_events::Event};
 
-use super::{Report, source::Source};
+use super::{
+	Report,
+	source::{Dialect, Row, Source},
+};
 
 #[derive(Deserialize)]
 struct Redaction {
@@ -25,7 +27,7 @@ pub(super) async fn import(services: &Services, source: &Source, report: &mut Re
 	}
 
 	let sticky = source
-		.column_or("delayed_events", "sticky_duration_ms", "NULL::bigint")
+		.column_or("delayed_events", "sticky_duration_ms", "CAST(NULL AS BIGINT)")
 		.await?;
 
 	let content = content_as_text(source).await?;
@@ -64,6 +66,10 @@ pub(super) async fn import(services: &Services, source: &Source, report: &mut Re
 
 /// `content`, which Synapse stored as bytea until it became text (by 1.147).
 async fn content_as_text(source: &Source) -> Result<&'static str> {
+	if source.dialect() == Dialect::Sqlite {
+		return Ok("CAST(content AS TEXT)");
+	}
+
 	let rows = source
 		.rows(
 			"SELECT data_type FROM information_schema.columns WHERE table_schema = \

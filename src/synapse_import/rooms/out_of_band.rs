@@ -12,14 +12,13 @@ use ruma::{
 	serde::Raw,
 };
 use serde_json::{Map, Value};
-use tokio_postgres::Row;
 use tuwunel_core::{Result, err};
 use tuwunel_matrix::{Event as _, PduCount};
 use tuwunel_service::{Services, rooms::state_cache::MembershipUpdate};
 
 use super::super::{
 	Report,
-	source::{Source, user_id},
+	source::{Row, Source, user_id},
 };
 
 /// Local memberships that aren't part of any current state Synapse holds.
@@ -90,8 +89,10 @@ async fn import_one(services: &Services, row: &Row) -> Result {
 			membership_event: RoomMemberEventContent::new(membership),
 			sender: pdu.sender(),
 			last_state: Some(state),
+			invite_event: invite_via.is_some().then_some(event_id),
 			invite_via,
 			update_joined_count: true,
+			replaced_join: None,
 			count: PduCount::Normal(*count),
 		})
 		.await

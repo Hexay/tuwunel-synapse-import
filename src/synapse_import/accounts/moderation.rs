@@ -3,10 +3,9 @@
 //! unrestricted.
 
 use ruma::UserId;
-use tokio_postgres::Row;
 use tuwunel_service::Services;
 
-use super::super::Report;
+use super::super::{Report, source::Row};
 
 /// What tuwunel should enforce for a Synapse user row.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
