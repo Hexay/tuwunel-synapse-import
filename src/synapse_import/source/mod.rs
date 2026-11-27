@@ -5,10 +5,12 @@
 //! placeholders; where the two differ, [`Source::dialect`] picks the variant.
 //! Rows come back as [`Row`], whichever database they came from.
 
+mod conninfo;
 mod locate;
 mod postgres;
 mod row;
 mod sqlite;
+mod tls;
 
 use futures::{StreamExt, stream::BoxStream};
 use ruma::{OwnedUserId, UserId, serde::Raw};
@@ -27,6 +29,7 @@ use self::{
 /// Lookups may run while a stream is open, but streams can't nest.
 pub(super) struct Source {
 	backend: Backend,
+	state: Option<Box<Self>>,
 }
 
 enum Backend {
@@ -57,6 +60,26 @@ where
 }
 
 impl Source {
+	/// Synapse's database, and the one holding its state groups where its
+	/// config's `databases:` splits them off.
+	pub(super) async fn synapse(db: &str, state_db: Option<&str>) -> Result<Self> {
+		let mut source = Self::connect(db).await?;
+		if let Some(state_db) = state_db {
+			let state = Self::connect(state_db)
+				.await
+				.map_err(|e| err!("--synapse-state-db: {e}"))?;
+
+			source.state = Some(Box::new(state));
+		}
+
+		Ok(source)
+	}
+
+	/// Where `state_groups`, `state_groups_state` and `state_group_edges` are.
+	pub(super) fn state(&self) -> &Self { self.state.as_deref().unwrap_or(self) }
+
+	pub(super) fn has_state_db(&self) -> bool { self.state.is_some() }
+
 	/// Synapse's database, as [`locate`] reads `url`. The import can never write
 	/// to either.
 	pub(super) async fn connect(url: &str) -> Result<Self> {
@@ -65,7 +88,7 @@ impl Source {
 			| Location::Postgres(url) => Backend::Postgres(Box::new(Postgres::connect(&url).await?)),
 		};
 
-		Ok(Self { backend })
+		Ok(Self { backend, state: None })
 	}
 
 	/// MAS's database, which is PostgreSQL only.
@@ -82,6 +105,7 @@ impl Source {
 
 		Ok(Self {
 			backend: Backend::Postgres(Box::new(Postgres::connect(&url).await?)),
+			state: None,
 		})
 	}
 

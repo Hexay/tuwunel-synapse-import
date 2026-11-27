@@ -1,14 +1,18 @@
 //! The parts of Synapse's homeserver.yaml the import reads.
 
-use std::{
-	collections::BTreeMap,
-	fmt,
-	path::{Path, PathBuf},
-};
+mod audit;
+mod files;
+mod translate;
+mod units;
+
+use std::{collections::BTreeMap, fmt, path::PathBuf};
 
 use ruma::OwnedServerName;
 use serde::Deserialize;
+use serde_yaml::{Mapping, Value};
 use tuwunel_core::{Result, err};
+
+pub(super) use self::audit::Audit;
 
 #[derive(Debug, Deserialize)]
 pub(super) struct SynapseConfig {
@@ -26,7 +30,7 @@ pub(super) struct SynapseConfig {
 	pub(super) registration_requires_token: bool,
 	#[serde(default)]
 	pub(super) experimental_features: ExperimentalFeatures,
-	pub(super) matrix_authentication_service: Option<serde_yaml::Value>,
+	pub(super) matrix_authentication_service: Option<Value>,
 	#[serde(default)]
 	oidc_providers: Vec<OidcProvider>,
 	oidc_config: Option<OidcProvider>,
@@ -36,6 +40,14 @@ pub(super) struct SynapseConfig {
 	pub(super) modules: Vec<Module>,
 	#[serde(default)]
 	pub(super) password_providers: Vec<Module>,
+
+	/// Every merged top-level key, for the audit and the translation.
+	#[serde(skip)]
+	pub(super) keys: Keys,
+
+	/// Files and directory entries left out of the merge, and why.
+	#[serde(skip)]
+	pub(super) ignored: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -54,7 +66,7 @@ pub(super) struct OidcProvider {
 	idp_id: Option<String>,
 	enabled: Option<bool>,
 	pub(super) issuer: String,
-	pub(super) user_mapping_provider: Option<serde_yaml::Value>,
+	pub(super) user_mapping_provider: Option<Value>,
 }
 
 fn default_media_store_path() -> PathBuf { "media_store".into() }
@@ -72,24 +84,55 @@ pub(super) struct PasswordConfig {
 
 #[derive(Debug, Default, Deserialize)]
 pub(super) struct ExperimentalFeatures {
-	pub(super) msc3861: Option<serde_yaml::Value>,
+	pub(super) msc3861: Option<Value>,
 }
 
 impl SynapseConfig {
-	/// Reads homeserver.yaml. Relative paths in it are kept as they are, so they
-	/// resolve against the importer's working directory, as Synapse resolved
-	/// them against its own.
-	pub(super) fn read(path: &Path) -> Result<Self> {
-		let contents = std::fs::read_to_string(path)
-			.map_err(|e| err!("Cannot read Synapse config {path:?}: {e}"))?;
-
-		Self::parse(&contents, path)
+	/// Reads Synapse's `-c` paths (see `config/files.rs`). Relative paths in
+	/// them are kept as they are, so they resolve against the importer's
+	/// working directory, as Synapse resolved them against its own.
+	pub(super) fn read(paths: &[PathBuf]) -> Result<Self> {
+		Self::from_merged(files::read(paths)?)
+			.map_err(|e| err!("Synapse config {paths:?}: {e}{}", conf_d_hint(paths)))
 	}
 
 	/// homeserver.yaml's contents, as read from `path`.
-	pub(super) fn parse(contents: &str, path: &Path) -> Result<Self> {
-		serde_yaml::from_str(contents)
-			.map_err(|e| err!("Cannot parse Synapse config {path:?}: {e}"))
+	#[cfg(any(feature = "fuzzing", test))]
+	pub(super) fn parse(contents: &str, path: &std::path::Path) -> Result<Self> {
+		let mut merged = files::Merged::default();
+		files::merge(&mut merged, path, contents)?;
+		Self::from_merged(merged).map_err(|e| err!("Synapse config {path:?}: {e}"))
+	}
+
+	fn from_merged(merged: files::Merged) -> Result<Self> {
+		let mut config: Self = serde_yaml::from_value(Value::Mapping(merged.keys.clone()))
+			.map_err(|e| err!("{e}"))?;
+
+		config.keys = Keys(merged.keys);
+		config.ignored = merged.ignored;
+		Ok(config)
+	}
+
+	/// What Synapse's config means for this import (see `config/audit.rs`).
+	pub(super) fn audit(&self, state_db_given: bool) -> Audit {
+		let mut audit = audit::audit(&self.keys.0, state_db_given);
+		audit
+			.warnings
+			.extend(self.ignored.iter().cloned());
+		audit
+	}
+
+	/// A tuwunel config (see `config/translate.rs`), headed by the audit.
+	pub(super) fn translate(&self) -> String {
+		let audit = self.audit(false);
+		let notes: Vec<String> = audit
+			.refusals
+			.into_iter()
+			.map(|refusal| format!("the import refuses: {refusal}"))
+			.chain(audit.warnings)
+			.collect();
+
+		translate::translate(&self.keys.0, &notes)
 	}
 
 	/// The OIDC provider Synapse records as `auth_provider` in
@@ -126,10 +169,10 @@ impl SynapseConfig {
 	/// Whether logins are delegated to the Matrix Authentication Service,
 	/// whose tokens tuwunel cannot accept.
 	pub(super) fn delegates_auth(&self) -> bool {
-		let enabled = |value: &serde_yaml::Value| {
+		let enabled = |value: &Value| {
 			value
 				.get("enabled")
-				.and_then(serde_yaml::Value::as_bool)
+				.and_then(Value::as_bool)
 				.unwrap_or(false)
 		};
 
@@ -142,6 +185,37 @@ impl SynapseConfig {
 				.as_ref()
 				.is_some_and(enabled)
 	}
+}
+
+/// Debug shows only the key names: values may be secrets.
+#[derive(Default)]
+pub(super) struct Keys(pub(super) Mapping);
+
+impl fmt::Debug for Keys {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		f.debug_list().entries(self.0.keys()).finish()
+	}
+}
+
+/// The Debian package keeps server_name in conf.d/, which its systemd unit
+/// passes as a second -c.
+fn conf_d_hint(paths: &[PathBuf]) -> String {
+	let [path] = paths else {
+		return String::new();
+	};
+
+	path.parent()
+		.map(|dir| dir.join("conf.d"))
+		.filter(|conf_d| conf_d.is_dir())
+		.map(|conf_d| {
+			format!(
+				" ({} exists: if Synapse runs with -c {} too, pass it as a second \
+				 --import-synapse)",
+				conf_d.display(),
+				conf_d.display()
+			)
+		})
+		.unwrap_or_default()
 }
 
 impl fmt::Debug for PasswordConfig {

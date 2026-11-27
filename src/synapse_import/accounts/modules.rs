@@ -1,23 +1,25 @@
-//! Synapse's Python modules, which tuwunel can't run. An LDAP password
-//! provider is the one with a tuwunel counterpart: its users have no Synapse
-//! password, and log in again only through tuwunel's own `[global.ldap]`,
-//! which finds their existing accounts by localpart.
+//! An LDAP password provider is the one Synapse module with a tuwunel
+//! counterpart: its users have no Synapse password, and log in again only
+//! through tuwunel's own `[global.ldap]`, which finds their existing accounts
+//! by localpart. Preflight's config audit warns about every module; this adds
+//! the report line while `[global.ldap]` is off.
 
 use tuwunel_service::Services;
 
 use super::super::{Report, config::SynapseConfig};
 
 pub(super) fn report(services: &Services, config: &SynapseConfig, report: &mut Report) {
-	let ldap = services.config.ldap.enable;
+	if services.config.ldap.enable {
+		return;
+	}
+
 	for module in config
 		.modules
 		.iter()
 		.chain(&config.password_providers)
 	{
 		let name = &module.module;
-		if !is_ldap(name) {
-			report.skip(format!("Synapse module {name}: tuwunel runs no Synapse modules"));
-		} else if !ldap {
+		if is_ldap(name) {
 			report.skip(format!(
 				"Synapse module {name}: LDAP users have no password here and can't log in until \
 				 tuwunel's [global.ldap] is enabled"

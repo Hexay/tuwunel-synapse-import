@@ -69,6 +69,7 @@ mod remote_media;
 pub mod rollback;
 mod rooms;
 mod sessions;
+mod skipped;
 mod source;
 mod sso;
 mod threepids;
@@ -89,12 +90,16 @@ use self::{config::SynapseConfig, mas::Mas, source::Source};
 /// What to import from.
 #[derive(Clone)]
 pub struct Import {
-	/// Synapse's homeserver.yaml.
-	pub synapse_config: PathBuf,
+	/// Synapse's `-c` paths: homeserver.yaml, then any further files or
+	/// directories, merged as Synapse merges them.
+	pub synapse_config: Vec<PathBuf>,
 
 	/// Synapse's database: a SQLite file, or PostgreSQL as a libpq connection
 	/// string or URL.
 	pub synapse_db: String,
+
+	/// The database Synapse's `databases:` moved its state groups to, if any.
+	pub synapse_state_db: Option<String>,
 
 	/// For a Synapse that delegated logins to MAS: MAS's database, like
 	/// `synapse_db`, and its config.yaml. Both or neither.
@@ -170,11 +175,19 @@ pub struct Report {
 	pub notifications: usize,
 	pub media: usize,
 	pub remote_media: usize,
+	pub media_bytes: u64,
+	/// Dry run only: what copying the media would add to the downtime.
+	pub media_copy_estimate_secs: Option<u64>,
+	#[serde(skip)]
+	media_copied: media::Copied,
 	pub presence: usize,
 	pub appservices: usize,
 	pub blocked_rooms: usize,
 	pub registration_tokens: usize,
 	pub delayed_events: usize,
+	/// Preflight's warnings: what the import can't carry over from the config,
+	/// or a live database in a dry run.
+	pub warnings: Vec<String>,
 	pub skipped: Vec<String>,
 }
 
@@ -195,7 +208,7 @@ macro_rules! phase {
 /// Imports a stopped Synapse server into this server's new database.
 pub async fn import(services: &Services, import: &Import) -> Result<Report> {
 	let config = SynapseConfig::read(&import.synapse_config)?;
-	let source = Source::connect(&import.synapse_db).await?;
+	let source = Source::synapse(&import.synapse_db, import.synapse_state_db.as_deref()).await?;
 	let mas = Mas::connect(import).await?;
 	let mas = mas.as_ref();
 	if marker_present(services, FINISHED_MARKER) {
@@ -210,12 +223,14 @@ pub async fn import(services: &Services, import: &Import) -> Result<Report> {
 		);
 	}
 
-	preflight::check(services, &config, &source, mas, resuming).await?;
+	let warnings =
+		preflight::check(services, &config, &source, mas, resuming, import.dry_run).await?;
 	stamp(services, STARTED_MARKER);
 
 	let mut report = Report {
 		dry_run: import.dry_run,
 		resumed: resuming,
+		warnings,
 		..Report::default()
 	};
 	let r = &mut report;
@@ -309,14 +324,24 @@ impl Report {
 		counts
 			.as_object_mut()
 			.expect("the report is an object")
-			.remove("skipped");
+			.retain(|key, _| key != "skipped" && key != "warnings");
 
 		info!(skipped = self.skipped.len(), "Synapse import finished: {counts}");
-
-		for why in &self.skipped {
-			warn!("Not imported: {why}");
+		skipped::log(&self.skipped);
+		if let Some(secs) = self.media_copy_estimate_secs {
+			warn!(
+				"Dry run: copying the media ({} bytes) adds about {secs}s to the downtime, \
+				 which this run's own duration leaves out",
+				self.media_bytes
+			);
 		}
 	}
+}
+
+/// `--translate-synapse-config`: a tuwunel config from Synapse's, with what
+/// the import would refuse or warn about at its top.
+pub fn translate_config(synapse_config: &[PathBuf]) -> Result<String> {
+	SynapseConfig::read(synapse_config).map(|config| config.translate())
 }
 
 fn marker_present(services: &Services, marker: &str) -> bool {

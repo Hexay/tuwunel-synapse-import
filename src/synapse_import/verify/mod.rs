@@ -86,7 +86,7 @@ pub async fn verify(
 	options: &Options,
 ) -> Result<Verification> {
 	let config = SynapseConfig::read(&import.synapse_config)?;
-	let source = Source::connect(&import.synapse_db).await?;
+	let source = Source::synapse(&import.synapse_db, import.synapse_state_db.as_deref()).await?;
 	let mas = Mas::connect(import).await?;
 
 	let mut ctx = Ctx {

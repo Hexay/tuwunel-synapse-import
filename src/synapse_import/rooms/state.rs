@@ -75,6 +75,7 @@ impl StateGroups {
 		// Through state_groups: Synapse indexes state_groups_state by group, not by room.
 		let mut rows = pin!(
 			source
+				.state()
 				.stream(
 					"SELECT s.state_group, s.type, s.state_key, s.event_id FROM state_groups g \
 					 JOIN state_groups_state s ON s.state_group = g.id WHERE g.room_id = $1",
@@ -247,6 +248,7 @@ impl StateGroups {
 async fn load_edges(source: &Source, room_id: &RoomId) -> Result<HashMap<i64, Group>> {
 	let mut rows = pin!(
 		source
+			.state()
 			.stream(
 				"SELECT g.id, e.prev_state_group FROM state_groups g LEFT JOIN \
 				 state_group_edges e ON e.state_group = g.id WHERE g.room_id = $1",

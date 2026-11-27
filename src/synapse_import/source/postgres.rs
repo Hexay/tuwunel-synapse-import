@@ -6,12 +6,12 @@ use std::error::Error as StdError;
 use futures::{Stream, TryStreamExt};
 use tokio::task::JoinHandle;
 use tokio_postgres::{
-	Client, NoTls,
+	Client,
 	types::{FromSql, ToSql, Type},
 };
 use tuwunel_core::{Err, Result, err, error};
 
-use super::{Param, Row, Value};
+use super::{Param, Row, Value, conninfo, tls};
 
 /// Streams run on their own connection: on a shared one, a query issued while
 /// a stream's rows are still unread would wait behind them forever. So lookups
@@ -118,7 +118,9 @@ impl Drop for Postgres {
 
 /// A connection inside a read-only repeatable-read transaction.
 async fn open(url: &str) -> Result<(Client, JoinHandle<()>)> {
-	let (client, connection) = tokio_postgres::connect(url, NoTls)
+	let (config, verify) = conninfo::parse(url)?;
+	let (client, connection) = config
+		.connect(tls::MakeRustls::new(&verify)?)
 		.await
 		.map_err(|e| err!("Cannot connect to the database: {e}"))?;
 
