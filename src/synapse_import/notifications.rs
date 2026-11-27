@@ -14,14 +14,14 @@ mod stamps;
 #[cfg(test)]
 mod tests;
 
-use std::pin::pin;
+use std::{collections::HashMap, pin::pin};
 
 use futures::TryStreamExt;
 use ruma::{OwnedEventId, api::client::push::ProfileTag, push::Actions};
 use crate::source::Row;
 use tuwunel_core::{Err, Result, err};
 use tuwunel_matrix::{PduCount, PduId};
-use tuwunel_service::{Services, pusher::Notified};
+use tuwunel_service::{Services, pusher::Notified, rooms::short::ShortRoomId};
 
 use super::{
 	Report,
@@ -53,8 +53,9 @@ async fn list(services: &Services, source: &Source, report: &mut Report) -> Resu
 			.await?
 	);
 
+	let mut lookups = Lookups::default();
 	while let Some(row) = rows.try_next().await? {
-		match import_notification(services, &row).await {
+		match import_notification(services, &mut lookups, &row).await {
 			| Ok(()) => Report::count(&mut report.notifications),
 			| Err(e) => report.skip(format!(
 				"{}'s notification for {}: {e}",
@@ -67,15 +68,49 @@ async fn list(services: &Services, source: &Source, report: &mut Report) -> Resu
 	Ok(())
 }
 
-async fn import_notification(services: &Services, row: &Row) -> Result {
-	let user_id = user_id(row, 0)?;
-	let event_id = OwnedEventId::try_from(row.get::<_, &str>(1)).map_err(|e| err!("{e}"))?;
-	let actions = actions(row.get(2), row.get::<_, i16>(3) == 1)?;
-	let ts = row
-		.get::<_, Option<i64>>(5)
-		.and_then(|ts| u64::try_from(ts).ok())
-		.ok_or_else(|| err!("Synapse has no time it received the event"))?;
+/// Rows come an event at a time, one per notified member, mostly with the
+/// same few action lists, so both lookups are cached.
+#[derive(Default)]
+struct Lookups {
+	event: Option<(String, Result<Place, String>)>,
+	actions: HashMap<(String, bool), Actions>,
+}
 
+/// An event's room and its count in that room's timeline.
+type Place = (ShortRoomId, u64);
+
+impl Lookups {
+	async fn place(&mut self, services: &Services, event_id: &str) -> Result<Place> {
+		if self
+			.event
+			.as_ref()
+			.is_none_or(|(cached, _)| cached != event_id)
+		{
+			let place = place(services, event_id).await;
+			self.event = Some((event_id.to_owned(), place.map_err(|e| e.to_string())));
+		}
+
+		match &self.event {
+			| Some((_, Ok(place))) => Ok(*place),
+			| Some((_, Err(e))) => Err!("{e}"),
+			| None => unreachable!("cached above"),
+		}
+	}
+
+	fn actions(&mut self, stored: &str, highlight: bool) -> Result<Actions> {
+		let key = (stored.to_owned(), highlight);
+		if let Some(actions) = self.actions.get(&key) {
+			return Ok(actions.clone());
+		}
+
+		let parsed = actions(stored, highlight)?;
+		self.actions.insert(key, parsed.clone());
+		Ok(parsed)
+	}
+}
+
+async fn place(services: &Services, event_id: &str) -> Result<Place> {
+	let event_id = OwnedEventId::try_from(event_id).map_err(|e| err!("{e}"))?;
 	let pdu_id: PduId = services
 		.timeline
 		.get_pdu_id(&event_id)
@@ -87,9 +122,21 @@ async fn import_notification(services: &Services, row: &Row) -> Result {
 		return Err!("the event is backfilled");
 	};
 
+	Ok((pdu_id.shortroomid, count))
+}
+
+async fn import_notification(services: &Services, lookups: &mut Lookups, row: &Row) -> Result {
+	let user_id = user_id(row, 0)?;
+	let (sroomid, count) = lookups.place(services, row.get(1)).await?;
+	let actions = lookups.actions(row.get(2), row.get::<_, i16>(3) == 1)?;
+	let ts = row
+		.get::<_, Option<i64>>(5)
+		.and_then(|ts| u64::try_from(ts).ok())
+		.ok_or_else(|| err!("Synapse has no time it received the event"))?;
+
 	let notified = Notified {
 		ts,
-		sroomid: pdu_id.shortroomid,
+		sroomid,
 		tag: row
 			.get::<_, Option<&str>>(4)
 			.map(ProfileTag::from),

@@ -50,6 +50,8 @@ pub fn exec_if_requested(server: &Arc<Server>, runtime: &Runtime, args: &Args) -
 		mas_config: args.mas_config.clone(),
 		resume: args.import_resume,
 		dry_run: args.import_dry_run,
+		media_only: args.import_media_only,
+		room_workers: args.import_room_workers,
 	};
 
 	let options = verify::Options {

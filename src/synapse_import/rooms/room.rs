@@ -15,6 +15,7 @@ use tuwunel_service::{
 
 use super::{
 	super::{Report, failpoint, source::Source},
+	event_state::EventStates,
 	events::{self, Placement, imported},
 	redactions,
 	state::StateGroups,
@@ -36,16 +37,17 @@ pub(super) async fn import(
 	let skipped =
 		events::store_outliers(services, source, room_id, version, erased, report).await?;
 
-	let mut groups = StateGroups::load(services, source, room_id).await?;
+	let mut states = EventStates::new(StateGroups::load(services, source, room_id).await?);
 	let state_lock = services.state.mutex.lock(room_id).await;
 
-	append_timeline(services, source, room_id, &mut groups, &state_lock, report).await?;
+	append_timeline(services, source, room_id, &mut states, &state_lock, report).await?;
 
 	let state = set_current_state(services, source, room_id, &state_lock).await?;
 	let extremities =
 		set_forward_extremities(services, source, room_id, &skipped, &state_lock).await?;
 
-	let dropped = groups
+	let dropped = states
+		.groups
 		.dropped
 		.saturating_add(state)
 		.saturating_add(extremities);
@@ -67,7 +69,7 @@ async fn append_timeline(
 	services: &Services,
 	source: &Source,
 	room_id: &RoomId,
-	groups: &mut StateGroups,
+	states: &mut EventStates,
 	state_lock: &RoomMutexGuard,
 	report: &mut Report,
 ) -> Result {
@@ -110,20 +112,21 @@ async fn append_timeline(
 			.get_outlier_pdu(event_id)
 			.await?;
 
-		let before = groups
+		let before = states
+			.groups
 			.before(services, source, &pdu, state_group)
 			.await
 			.and_then(|before| {
 				before.ok_or_else(|| err!("Synapse doesn't record the state before it"))
-			});
+			})
+			.and_then(|before| states.resolve(before));
 
 		let Some(before) = report.keep(format_args!("{room_id} event {event_id}"), before) else {
 			continue;
 		};
 
-		let shortstatehash = services
-			.state
-			.set_event_state(event_id, room_id, Arc::new(before))
+		let shortstatehash = states
+			.set(services, event_id, room_id, before)
 			.await?;
 
 		// The next event's state is stored as a diff against the room's current one.
@@ -173,7 +176,13 @@ async fn set_current_state(
 		)
 		.await?;
 
+	// Appending leaves the member counts to force_state, which isn't reached here.
 	if rows.is_empty() {
+		services
+			.state_cache
+			.update_joined_count(room_id)
+			.await;
+
 		return Ok(0);
 	}
 

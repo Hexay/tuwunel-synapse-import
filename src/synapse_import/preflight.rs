@@ -76,6 +76,17 @@ fn live_warning(problem: &str) -> String {
 	format!("{problem} (only a warning in a dry run, which reads a consistent snapshot)")
 }
 
+/// The media pre-sync's only check: media are stored under the server's name.
+pub(super) fn check_identity_only(services: &Services, config: &SynapseConfig) -> Result {
+	let mut problems = Vec::new();
+	check_identity(services, config, &mut |p| problems.push(p));
+	if !problems.is_empty() {
+		return Err!("Cannot pre-sync media from Synapse:\n- {}", problems.join("\n- "));
+	}
+
+	Ok(())
+}
+
 /// The same server name and signing key, so other servers see the same server.
 fn check_identity(services: &Services, config: &SynapseConfig, problem: &mut impl FnMut(String)) {
 	let ours = services.globals.server_name().as_str();

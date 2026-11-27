@@ -418,6 +418,24 @@ pub async fn set_event_state(
 	Ok(shortstatehash)
 }
 
+/// Associates an event with a snapshot already stored, as `set_event_state`
+/// does when it finds the snapshot's hash, for a caller that knows it.
+#[implement(Service)]
+pub async fn set_event_shortstatehash(&self, event_id: &EventId, shortstatehash: ShortStateHash) {
+	const KEY_LEN: usize = size_of::<ShortEventId>();
+	const VAL_LEN: usize = size_of::<ShortStateHash>();
+
+	let shorteventid = self
+		.services
+		.short
+		.get_or_create_shorteventid(event_id)
+		.await;
+
+	self.db
+		.shorteventid_shortstatehash
+		.aput::<KEY_LEN, VAL_LEN, _, _>(shorteventid, shortstatehash);
+}
+
 /// Returns the snapshot after an event: its own snapshot with the event applied.
 ///
 /// An event's recorded snapshot precedes it. A state event replaces the entry

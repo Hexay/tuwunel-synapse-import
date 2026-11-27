@@ -62,6 +62,15 @@ impl Sqlite {
 		})
 	}
 
+	/// Another connection to the same immutable file, reporting malformed rows
+	/// to this one.
+	pub(super) async fn fork(&self) -> Result<Self> {
+		let mut fork = Self::connect(&self.path).await?;
+		fork.malformed = self.malformed.clone();
+
+		Ok(fork)
+	}
+
 	pub(super) async fn rows(&self, sql: &str, params: &[&dyn Param]) -> Result<Vec<Row>> {
 		let params = owned_params(params, sql)?;
 		let sql = placeholders(sql);

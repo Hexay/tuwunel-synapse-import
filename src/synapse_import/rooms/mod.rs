@@ -1,6 +1,7 @@
 //! Rooms: their events and state, aliases, the public room directory, and
 //! which rooms users forgot.
 
+mod event_state;
 mod events;
 mod forgotten;
 mod out_of_band;
@@ -9,26 +10,32 @@ mod room;
 mod state;
 #[cfg(test)]
 mod tests;
+mod workers;
 
 use std::collections::HashSet;
 
-use ruma::{OwnedRoomAliasId, OwnedRoomId, OwnedUserId, RoomVersionId};
-use crate::source::Row;
-use tuwunel_core::{Result, err, info};
+use ruma::{OwnedRoomAliasId, OwnedRoomId, OwnedUserId, RoomId, RoomVersionId};
+use tuwunel_core::{Result, err};
 use tuwunel_matrix::room_version;
 use tuwunel_service::Services;
 
+use self::workers::Pending;
 pub(crate) use self::{
 	events::{convert, soft_failed, timeline},
 	out_of_band::OUT_OF_BAND,
 };
+use crate::source::Row;
 use super::{
 	Report, marker_present,
 	source::{Source, user_id},
-	stamp,
 };
 
-pub(super) async fn import(services: &Services, source: &Source, report: &mut Report) -> Result {
+pub(super) async fn import(
+	services: &Services,
+	source: &Source,
+	room_workers: usize,
+	report: &mut Report,
+) -> Result {
 	let erased: HashSet<OwnedUserId> = source
 		.rows("SELECT user_id FROM erased_users", &[])
 		.await?
@@ -45,6 +52,7 @@ pub(super) async fn import(services: &Services, source: &Source, report: &mut Re
 		.await?;
 
 	let total = rows.len();
+	let mut pending = Vec::with_capacity(total);
 	for (i, row) in rows.into_iter().enumerate() {
 		let room_id = OwnedRoomId::try_from(row.get::<_, &str>(0))
 			.map_err(|e| err!("Synapse room ID {:?}: {e}", row.get::<_, &str>(0)));
@@ -53,36 +61,29 @@ pub(super) async fn import(services: &Services, source: &Source, report: &mut Re
 			continue;
 		};
 
-		// Per room as well as per phase, so a rerun doesn't redo finished rooms.
-		let marker = format!("synapse_import_room:{room_id}");
-		if marker_present(services, &marker) {
+		if marker_present(services, &marker(&room_id)) {
 			continue;
 		}
 
-		let version = match room_version(row.get(1)) {
-			| Ok(version) => version,
-			| Err(e) => {
-				report.skip(format!("room {room_id}: {e}"));
-				continue;
-			},
-		};
-
-		info!("Importing room {room_id} ({} of {total})", i.saturating_add(1));
-		room::import(services, source, &room_id, &version, &erased, report).await?;
-
-		if row.get::<_, bool>(2) {
-			services.directory.set_public(&room_id, None);
-			Report::count(&mut report.public_rooms);
+		match room_version(row.get(1)) {
+			| Ok(version) => pending.push(Pending {
+				number: i.saturating_add(1),
+				room_id,
+				version,
+				public: row.get(2),
+			}),
+			| Err(e) => report.skip(format!("room {room_id}: {e}")),
 		}
-
-		stamp(services, &marker);
-		Report::count(&mut report.rooms);
 	}
 
+	workers::import(services, source, pending, total, room_workers, &erased, report).await?;
 	out_of_band::import(services, source, report).await?;
 	import_aliases(services, source, report).await?;
 	forgotten::import(services, source, report).await
 }
+
+/// Per room as well as per phase, so a rerun doesn't redo finished rooms.
+fn marker(room_id: &RoomId) -> String { format!("synapse_import_room:{room_id}") }
 
 /// Synapse leaves the column empty for some rooms it only heard of, and has
 /// served experimental versions tuwunel doesn't know.

@@ -56,6 +56,7 @@ mod failpoint;
 #[doc(hidden)]
 pub mod fuzz;
 mod identity;
+mod import;
 mod inbox;
 mod leftovers;
 mod mas;
@@ -63,6 +64,7 @@ mod media;
 mod notifications;
 mod preflight;
 mod presence;
+mod presync;
 mod push_rules;
 mod pushers;
 mod receipts;
@@ -77,59 +79,18 @@ mod threepids;
 mod userdata;
 pub mod verify;
 
-use std::{
-	fmt::{self, Display},
-	path::{Path, PathBuf},
-};
+use std::{fmt::Display, path::Path};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tuwunel_core::{Err, Result, err, info, warn};
 use tuwunel_service::Services;
 
+pub use self::import::{DEFAULT_ROOM_WORKERS, Import};
 use self::{config::SynapseConfig, mas::Mas, source::Source};
-
-/// What to import from.
-#[derive(Clone)]
-pub struct Import {
-	/// Synapse's `-c` paths: homeserver.yaml, then any further files or
-	/// directories, merged as Synapse merges them.
-	pub synapse_config: Vec<PathBuf>,
-
-	/// Synapse's database: a SQLite file, or PostgreSQL as a libpq connection
-	/// string or URL.
-	pub synapse_db: String,
-
-	/// The database Synapse's `databases:` moved its state groups to, if any.
-	pub synapse_state_db: Option<String>,
-
-	/// For a Synapse that delegated logins to MAS: MAS's database, like
-	/// `synapse_db`, and its config.yaml. Both or neither.
-	pub mas_db: Option<String>,
-	pub mas_config: Option<PathBuf>,
-
-	/// Continue an import that stopped partway.
-	pub resume: bool,
-
-	/// Imports into a throwaway database that is deleted afterwards; media is
-	/// checked, not copied.
-	pub dry_run: bool,
-}
-
-/// Leaves out the connection strings, which may hold passwords.
-impl fmt::Debug for Import {
-	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-		f.debug_struct("Import")
-			.field("synapse_config", &self.synapse_config)
-			.field("mas_config", &self.mas_config)
-			.field("resume", &self.resume)
-			.field("dry_run", &self.dry_run)
-			.finish_non_exhaustive()
-	}
-}
 
 /// What an import carried over, and what it had to leave behind. A resumed
 /// import counts only what it did itself.
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Report {
 	pub dry_run: bool,
 	pub resumed: bool,
@@ -212,6 +173,10 @@ macro_rules! phase {
 pub async fn import(services: &Services, import: &Import) -> Result<Report> {
 	let config = SynapseConfig::read(&import.synapse_config)?;
 	let source = Source::synapse(&import.synapse_db, import.synapse_state_db.as_deref()).await?;
+	if import.media_only {
+		return presync::media(services, &config, &source).await;
+	}
+
 	let mas = Mas::connect(import).await?;
 	let mas = mas.as_ref();
 	if marker_present(services, FINISHED_MARKER) {
@@ -266,7 +231,11 @@ pub async fn import(services: &Services, import: &Import) -> Result<Report> {
 	phase!(services, "synapse_import_crypto", crypto::import(services, &source, r));
 	phase!(services, "synapse_import_backups", backups::import(services, &source, r));
 	phase!(services, "synapse_import_inbox", inbox::import(services, &source, r));
-	phase!(services, "synapse_import_rooms", rooms::import(services, &source, r));
+	phase!(
+		services,
+		"synapse_import_rooms",
+		rooms::import(services, &source, import.room_workers, r)
+	);
 	phase!(services, "synapse_import_receipts", receipts::import(services, &source, r));
 	phase!(
 		services,

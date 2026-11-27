@@ -21,6 +21,8 @@ pub(super) struct Postgres {
 	streams: Client,
 	pids: Vec<i32>,
 	connections: [JoinHandle<()>; 2],
+	url: String,
+	snapshot: String,
 }
 
 impl Postgres {
@@ -28,18 +30,32 @@ impl Postgres {
 	/// import can never write to the database.
 	pub(super) async fn connect(url: &str) -> Result<Self> {
 		let (client, first) = open(url).await?;
-		let (streams, second) = open(url).await?;
-
 		let snapshot: String = client
 			.query_one("SELECT pg_export_snapshot()", &[])
 			.await
 			.map_err(|e| err!("Cannot share the database snapshot: {e}"))?
 			.get(0);
 
-		streams
-			.batch_execute(&format!("SET TRANSACTION SNAPSHOT '{snapshot}'"))
-			.await
-			.map_err(|e| err!("Cannot share the database snapshot: {e}"))?;
+		Self::join(url, snapshot, client, first).await
+	}
+
+	/// Two more connections onto this snapshot, for work run beside this one.
+	/// The snapshot lives while this one's first connection is open.
+	pub(super) async fn fork(&self) -> Result<Self> {
+		let (client, first) = open(&self.url).await?;
+		share_snapshot(&client, &self.snapshot).await?;
+
+		Self::join(&self.url, self.snapshot.clone(), client, first).await
+	}
+
+	async fn join(
+		url: &str,
+		snapshot: String,
+		client: Client,
+		first: JoinHandle<()>,
+	) -> Result<Self> {
+		let (streams, second) = open(url).await?;
+		share_snapshot(&streams, &snapshot).await?;
 
 		let mut pids = Vec::with_capacity(2);
 		for connection in [&client, &streams] {
@@ -51,6 +67,8 @@ impl Postgres {
 			streams,
 			pids,
 			connections: [first, second],
+			url: url.to_owned(),
+			snapshot,
 		})
 	}
 
@@ -136,6 +154,13 @@ async fn open(url: &str) -> Result<(Client, JoinHandle<()>)> {
 		.map_err(|e| err!("Cannot open a database snapshot: {e}"))?;
 
 	Ok((client, connection))
+}
+
+async fn share_snapshot(client: &Client, snapshot: &str) -> Result {
+	client
+		.batch_execute(&format!("SET TRANSACTION SNAPSHOT '{snapshot}'"))
+		.await
+		.map_err(|e| err!("Cannot share the database snapshot: {e}"))
 }
 
 async fn backend_pid(client: &Client) -> Result<i32> {

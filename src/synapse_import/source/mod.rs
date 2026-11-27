@@ -37,6 +37,15 @@ enum Backend {
 	Sqlite(Sqlite),
 }
 
+impl Backend {
+	async fn fork(&self) -> Result<Self> {
+		Ok(match self {
+			| Self::Postgres(db) => Self::Postgres(Box::new(db.fork().await?)),
+			| Self::Sqlite(db) => Self::Sqlite(db.fork().await?),
+		})
+	}
+}
+
 /// Which SQL a query must be written in, where the two differ.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Dialect {
@@ -79,6 +88,20 @@ impl Source {
 	pub(super) fn state(&self) -> &Self { self.state.as_deref().unwrap_or(self) }
 
 	pub(super) fn has_state_db(&self) -> bool { self.state.is_some() }
+
+	/// Its own connections onto the same snapshot, state database included,
+	/// for work run beside this source.
+	pub(super) async fn fork(&self) -> Result<Self> {
+		let state = match &self.state {
+			| Some(state) => Some(Box::new(Self {
+				backend: state.backend.fork().await?,
+				state: None,
+			})),
+			| None => None,
+		};
+
+		Ok(Self { backend: self.backend.fork().await?, state })
+	}
 
 	/// Synapse's database, as [`locate`] reads `url`. The import can never write
 	/// to either.
