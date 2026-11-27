@@ -441,7 +441,7 @@ features = ["server"]
 [workspace.dependencies.rusqlite]
 version = "0.37"
 # Bundled, so every build has the SQL (FULL JOIN, FILTER) the Synapse import uses.
-features = ["bundled", "functions"]
+features = ["bundled", "column_decltype", "column_metadata", "functions"]
 
 [workspace.dependencies.rustls]
 version = "0.23"

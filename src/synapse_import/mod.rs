@@ -262,6 +262,7 @@ pub async fn import(services: &Services, import: &Import) -> Result<Report> {
 	phase!(services, "synapse_import_leftovers", leftovers::report(&source, mas, r));
 	phase!(services, "synapse_import_pushers", pushers::import(services, &source, r));
 
+	report.skipped.extend(source.take_malformed());
 	stamp(services, FINISHED_MARKER);
 	report.log();
 	Ok(report)

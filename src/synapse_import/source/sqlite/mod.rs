@@ -6,8 +6,10 @@
 //! handing rows over a channel. Every connection sees the same file, so all
 //! of them read the same snapshot.
 
+mod sql;
+mod typing;
+
 use std::{
-	fmt::Write,
 	path::{Path, PathBuf},
 	sync::{Arc, Mutex},
 };
@@ -22,14 +24,27 @@ use rusqlite::{
 use tokio::sync::mpsc;
 use tuwunel_core::{Err, Result, err};
 
+use self::{
+	sql::{hex, placeholders, uri},
+	typing::Columns,
+};
 use super::{Param, Row, Value};
 
 /// Rows a stream reads ahead of the import.
 const STREAM_BUFFER: usize = 1024;
 
+/// `prev_groups` asks with a different number of parameters for each event.
+const STATEMENT_CACHE: usize = 64;
+
+const MMAP_BYTES: i64 = 1 << 30;
+
+/// Where rows set aside as malformed are reported (`typing`).
+type Malformed = Arc<Mutex<Vec<String>>>;
+
 pub(super) struct Sqlite {
 	path: PathBuf,
 	connection: Arc<Mutex<Connection>>,
+	malformed: Malformed,
 }
 
 impl Sqlite {
@@ -43,6 +58,7 @@ impl Sqlite {
 		Ok(Self {
 			path,
 			connection: Arc::new(Mutex::new(connection)),
+			malformed: Malformed::default(),
 		})
 	}
 
@@ -50,16 +66,16 @@ impl Sqlite {
 		let params = owned_params(params, sql)?;
 		let sql = placeholders(sql);
 		let connection = self.connection.clone();
+		let malformed = self.malformed.clone();
 
 		tokio::task::spawn_blocking(move || {
 			let connection = connection
 				.lock()
 				.map_err(|_| err!("the SQLite connection was poisoned"))?;
 
-			query(&connection, &sql, params, |row| {
+			query(&connection, &sql, params, &malformed, |row| {
 				Ok::<_, std::convert::Infallible>(Some(row))
 			})
-			.map(|(rows, _)| rows)
 		})
 		.await
 		.map_err(|e| err!("SQLite query failed: {e}"))?
@@ -73,11 +89,12 @@ impl Sqlite {
 		let params = owned_params(params, sql)?;
 		let sql = placeholders(sql);
 		let path = self.path.clone();
+		let malformed = self.malformed.clone();
 		let (sender, receiver) = mpsc::channel(STREAM_BUFFER);
 
 		tokio::task::spawn_blocking(move || {
 			let sent = open(&path).and_then(|connection| {
-				query(&connection, &sql, params, |row| {
+				query(&connection, &sql, params, &malformed, |row| {
 					// Stops reading once the import drops the stream.
 					sender
 						.blocking_send(Ok(row))
@@ -99,23 +116,33 @@ impl Sqlite {
 		}))
 	}
 
-	/// A journal beside the database holds changes the file doesn't have yet:
-	/// Synapse is still running, or didn't shut down cleanly.
+	/// Rows skipped so far because a value didn't fit its column.
+	pub(super) fn take_malformed(&self) -> Vec<String> {
+		self.malformed
+			.lock()
+			.map(|mut malformed| std::mem::take(&mut *malformed))
+			.unwrap_or_default()
+	}
+
+	/// A journal beside the database holds changes the file doesn't have yet,
+	/// and a `-shm` file means a connection has it open in WAL mode: Synapse is
+	/// still running, or didn't shut down cleanly. Synapse always uses WAL.
 	pub(super) fn other_clients(&self) -> Result<Option<String>> {
-		let mut journals = Vec::new();
-		for suffix in ["-wal", "-journal"] {
-			let mut journal = self.path.clone().into_os_string();
-			journal.push(suffix);
-			let journal = PathBuf::from(journal);
-			match std::fs::metadata(&journal) {
-				| Ok(metadata) if metadata.len() > 0 => journals.push(journal.display().to_string()),
+		let mut found = Vec::new();
+		for (suffix, empty_counts) in [("-wal", false), ("-journal", false), ("-shm", true)] {
+			let mut file = self.path.clone().into_os_string();
+			file.push(suffix);
+			let file = PathBuf::from(file);
+			match std::fs::metadata(&file) {
+				| Ok(metadata) if empty_counts || metadata.len() > 0 =>
+					found.push(file.display().to_string()),
 				| Ok(_) => {},
 				| Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
-				| Err(e) => return Err!("Cannot check for {}: {e}", journal.display()),
+				| Err(e) => return Err!("Cannot check for {}: {e}", file.display()),
 			}
 		}
 
-		Ok((!journals.is_empty()).then(|| format!("unwritten changes in {}", journals.join(", "))))
+		Ok((!found.is_empty()).then(|| format!("it has {} beside it", found.join(", "))))
 	}
 }
 
@@ -130,14 +157,19 @@ fn open(path: &Path) -> Result<Connection> {
 	let connection = Connection::open_with_flags(uri(path), flags)
 		.map_err(|e| err!("Cannot open the SQLite database {}: {e}", path.display()))?;
 
+	connection.set_prepared_statement_cache_capacity(STATEMENT_CACHE);
 	connection
 		.create_scalar_function(
 			"md5",
 			1,
 			FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
 			|context| {
-				let text: Option<String> = context.get(0)?;
-				Ok(text.map(|text| hex(&Md5::digest(text.as_bytes()))))
+				Ok(match context.get_raw(0) {
+					| ValueRef::Null => None,
+					| ValueRef::Text(bytes) | ValueRef::Blob(bytes) => Some(hex(&Md5::digest(bytes))),
+					| ValueRef::Integer(n) => Some(hex(&Md5::digest(n.to_string()))),
+					| ValueRef::Real(n) => Some(hex(&Md5::digest(n.to_string()))),
+				})
 			},
 		)
 		.map_err(|e| err!("Cannot set up the SQLite database: {e}"))?;
@@ -147,39 +179,53 @@ fn open(path: &Path) -> Result<Connection> {
 		.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))
 		.map_err(|e| err!("{} is not a SQLite database: {e}", path.display()))?;
 
+	connection
+		.pragma_update(None, "mmap_size", MMAP_BYTES)
+		.map_err(|e| err!("Cannot set up the SQLite database: {e}"))?;
+
 	Ok(connection)
 }
 
 /// Runs `sql`, handing each row to `each` until it returns an error, which
-/// ends the query early; returns the rows `each` kept.
+/// ends the query early; returns the rows `each` kept. A row whose values
+/// don't fit their columns goes to `malformed` instead.
 fn query<E>(
 	connection: &Connection,
 	sql: &str,
 	params: Vec<SqlValue>,
+	malformed: &Malformed,
 	mut each: impl FnMut(Row) -> Result<Option<Row>, E>,
-) -> Result<(Vec<Row>, bool)> {
+) -> Result<Vec<Row>> {
 	let failed = |e: rusqlite::Error| err!("SQLite query failed: {e}: {sql}");
 	let mut statement = connection.prepare_cached(sql).map_err(failed)?;
+	let columns = Columns::of(&statement);
 	let mut rows = statement
 		.query(rusqlite::params_from_iter(params))
 		.map_err(failed)?;
 
 	let mut kept = Vec::new();
 	while let Some(row) = rows.next().map_err(failed)? {
-		let columns = row.as_ref().column_count();
-		let mut values = Vec::with_capacity(columns);
-		for idx in 0..columns {
+		let count = row.as_ref().column_count();
+		let mut values = Vec::with_capacity(count);
+		for idx in 0..count {
 			values.push(value(row.get_ref(idx).map_err(failed)?));
+		}
+
+		if let Some(problem) = columns.problem(&values) {
+			if let Ok(mut malformed) = malformed.lock() {
+				malformed.push(problem);
+			}
+			continue;
 		}
 
 		match each(Row::new(values)) {
 			| Ok(Some(row)) => kept.push(row),
 			| Ok(None) => {},
-			| Err(_) => return Ok((kept, false)),
+			| Err(_) => break,
 		}
 	}
 
-	Ok((kept, true))
+	Ok(kept)
 }
 
 fn value(value: ValueRef<'_>) -> Value {
@@ -206,76 +252,4 @@ fn owned_params(params: &[&dyn Param], sql: &str) -> Result<Vec<SqlValue>> {
 			| Err(e) => Err!("SQLite parameter: {e}: {sql}"),
 		})
 		.collect()
-}
-
-/// PostgreSQL's `$1` as SQLite's `?1`, which binds by number as `$1` does.
-/// SQLite would read `$1` as a name, numbered by first appearance instead.
-fn placeholders(sql: &str) -> String {
-	let mut out = String::with_capacity(sql.len());
-	let mut chars = sql.chars().peekable();
-	while let Some(c) = chars.next() {
-		if c == '$' && chars.peek().is_some_and(char::is_ascii_digit) {
-			out.push('?');
-		} else {
-			out.push(c);
-		}
-	}
-
-	out
-}
-
-/// A `file:` URI for `path`, escaping what a URI would read otherwise, and
-/// non-ASCII bytes, which SQLite decodes back.
-fn uri(path: &Path) -> String {
-	let path = path.to_string_lossy();
-	let mut uri = String::from("file:");
-	for byte in path.bytes() {
-		match byte {
-			| b'%' | b'?' | b'#' | 0x80.. =>
-				write!(uri, "%{byte:02X}").expect("writing to a String"),
-			| _ => uri.push(char::from(byte)),
-		}
-	}
-
-	uri.push_str("?mode=ro&immutable=1");
-	uri
-}
-
-fn hex(bytes: &[u8]) -> String {
-	bytes
-		.iter()
-		.fold(String::with_capacity(bytes.len().saturating_mul(2)), |mut hex, byte| {
-			write!(hex, "{byte:02x}").expect("writing to a String");
-			hex
-		})
-}
-
-#[cfg(test)]
-mod tests {
-	use std::path::Path;
-
-	use super::{hex, placeholders, uri};
-
-	#[test]
-	fn placeholders_number_like_postgres() {
-		assert_eq!(
-			placeholders("SELECT 1 FROM t WHERE a = $2 AND b = $1 AND c = $10"),
-			"SELECT 1 FROM t WHERE a = ?2 AND b = ?1 AND c = ?10"
-		);
-		assert_eq!(placeholders("SELECT '$' || x"), "SELECT '$' || x");
-	}
-
-	#[test]
-	fn uri_escapes_what_a_uri_reads() {
-		assert_eq!(
-			uri(Path::new("/data/home?server#1%.db")),
-			"file:/data/home%3Fserver%231%25.db?mode=ro&immutable=1"
-		);
-		assert_eq!(uri(Path::new("/é.db")), "file:/%C3%A9.db?mode=ro&immutable=1");
-	}
-
-	#[test]
-	fn hex_is_lowercase() {
-		assert_eq!(hex(&[0x00, 0xab, 0xff]), "00abff");
-	}
 }

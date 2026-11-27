@@ -5,11 +5,10 @@
 //! placeholders; where the two differ, [`Source::dialect`] picks the variant.
 //! Rows come back as [`Row`], whichever database they came from.
 
+mod locate;
 mod postgres;
 mod row;
 mod sqlite;
-
-use std::path::Path;
 
 use futures::{StreamExt, stream::BoxStream};
 use ruma::{OwnedUserId, UserId, serde::Raw};
@@ -17,7 +16,11 @@ use serde_json::{Value as JsonValue, value::RawValue};
 use tuwunel_core::{Err, Result, err};
 
 pub(crate) use self::row::{Row, Value};
-use self::{postgres::Postgres, sqlite::Sqlite};
+use self::{
+	locate::{Location, locate},
+	postgres::Postgres,
+	sqlite::Sqlite,
+};
 
 /// One read-only snapshot of a database, shared by every phase.
 ///
@@ -54,14 +57,12 @@ where
 }
 
 impl Source {
-	/// Synapse's database: a file is SQLite, anything else a PostgreSQL
-	/// connection string or URL. The import can never write to either.
+	/// Synapse's database, as [`locate`] reads `url`. The import can never write
+	/// to either.
 	pub(super) async fn connect(url: &str) -> Result<Self> {
-		let path = Path::new(url);
-		let backend = if path.is_file() {
-			Backend::Sqlite(Sqlite::connect(path).await?)
-		} else {
-			Backend::Postgres(Box::new(Postgres::connect(url).await?))
+		let backend = match locate(url)? {
+			| Location::Sqlite(path) => Backend::Sqlite(Sqlite::connect(&path).await?),
+			| Location::Postgres(url) => Backend::Postgres(Box::new(Postgres::connect(&url).await?)),
 		};
 
 		Ok(Self { backend })
@@ -69,13 +70,28 @@ impl Source {
 
 	/// MAS's database, which is PostgreSQL only.
 	pub(super) async fn connect_postgres(url: &str) -> Result<Self> {
-		if Path::new(url).is_file() {
-			return Err!("{url} is a file, but MAS keeps its data in PostgreSQL only");
-		}
+		let url = match locate(url)? {
+			| Location::Postgres(url) => url,
+			| Location::Sqlite(path) => {
+				return Err!(
+					"{} is a file, but MAS keeps its data in PostgreSQL only",
+					path.display()
+				);
+			},
+		};
 
 		Ok(Self {
-			backend: Backend::Postgres(Box::new(Postgres::connect(url).await?)),
+			backend: Backend::Postgres(Box::new(Postgres::connect(&url).await?)),
 		})
+	}
+
+	/// Rows SQLite held that didn't fit their columns, skipped so far, as
+	/// report entries. PostgreSQL enforces its types, so it has none.
+	pub(super) fn take_malformed(&self) -> Vec<String> {
+		match &self.backend {
+			| Backend::Postgres(_) => Vec::new(),
+			| Backend::Sqlite(db) => db.take_malformed(),
+		}
 	}
 
 	pub(super) fn dialect(&self) -> Dialect {

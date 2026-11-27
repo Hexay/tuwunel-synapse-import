@@ -192,6 +192,69 @@ async fn refuses_a_file_that_isnt_sqlite() {
 }
 
 #[tokio::test]
+async fn refuses_a_database_left_open() {
+	let db = TempDb::new("shm", SCHEMA);
+	let shm = PathBuf::from(format!("{}-shm", db.url()));
+	std::fs::write(&shm, b"").expect("a shared-memory file");
+
+	let source = Source::connect(db.url()).await.expect("opens");
+	let found = source.other_clients().await.expect("checks");
+	std::fs::remove_file(&shm).ok();
+
+	assert!(found.is_some_and(|found| found.contains("-shm")));
+}
+
+#[tokio::test]
+async fn skips_and_reports_rows_that_dont_fit_their_columns() {
+	let db = TempDb::new(
+		"typing",
+		"CREATE TABLE devices (user_id TEXT, last_seen BIGINT, display_name TEXT);
+		 INSERT INTO devices VALUES ('@a:x', 1, 'ok'), ('@b:x', 'yesterday', 'ok'),
+		 ('@c:x', 2, CAST(X'ff00' AS TEXT)), ('@d:x', 3, X'6f6b');",
+	);
+	let source = Source::connect(&format!("sqlite:{}", db.url()))
+		.await
+		.expect("opens");
+
+	let rows = source
+		.rows("SELECT user_id, last_seen, display_name FROM devices ORDER BY user_id", &[])
+		.await
+		.expect("the query runs");
+	let users: Vec<&str> = rows.iter().map(|row| row.get(0)).collect();
+	assert_eq!(users, ["@a:x", "@d:x"]);
+	assert_eq!(rows[1].get::<_, &str>(2), "ok");
+
+	let malformed = source.take_malformed();
+	assert_eq!(malformed.len(), 2, "{malformed:?}");
+	assert!(malformed[0].contains("\"@b:x\"") && malformed[0].contains("devices.last_seen"));
+	assert!(malformed[1].contains("devices.display_name") && malformed[1].contains("UTF-8"));
+	assert!(source.take_malformed().is_empty());
+}
+
+#[tokio::test]
+async fn md5_hashes_blobs_like_text() {
+	let db = TempDb::new("md5blob", SCHEMA);
+	let source = Source::connect(db.url()).await.expect("opens");
+
+	let rows = source
+		.rows("SELECT md5(X'616263') = md5('abc')", &[])
+		.await
+		.expect("the query runs");
+
+	assert!(rows[0].get::<_, bool>(0));
+}
+
+#[tokio::test]
+async fn refuses_a_missing_file() {
+	let error = Source::connect("sqlite:/no/such/homeserver.db")
+		.await
+		.err()
+		.expect("no database");
+
+	assert!(error.to_string().contains("/no/such/homeserver.db"), "{error}");
+}
+
+#[tokio::test]
 async fn mas_needs_postgres() {
 	let db = TempDb::new("mas", SCHEMA);
 

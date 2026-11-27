@@ -81,8 +81,11 @@ pub(super) async fn import(services: &Services, source: &Source, report: &mut Re
 /// to-device stream position, across a lost `pos`, and tuwunel reads it as its
 /// own count: it deletes the queue up to there and serves only what is newer.
 /// Counted past every position Synapse issued, the imported queue is newer.
+/// The tables alone can sit below what clients hold, since delivered messages
+/// are deleted; `stream_positions` records what Synapse handed out on either
+/// engine (on SQLite there is no sequence).
 async fn advance_counter_past_to_device_stream(services: &Services, source: &Source) -> Result {
-	// On SQLite, Synapse numbers the stream from the tables themselves.
+	// Delivered rows are deleted; port_db seeds the sequence from what's left.
 	let issued = match source.dialect() {
 		| Dialect::Postgres =>
 			"(SELECT last_value FROM pg_sequences WHERE schemaname = current_schema() AND \
@@ -95,7 +98,8 @@ async fn advance_counter_past_to_device_stream(services: &Services, source: &Sou
 			&format!(
 				"SELECT max(position) FROM (SELECT {issued} AS position UNION ALL SELECT \
 				 max(stream_id) FROM device_inbox UNION ALL SELECT max(stream_id) FROM \
-				 device_federation_outbox) p"
+				 device_federation_outbox UNION ALL SELECT max(stream_id) FROM stream_positions \
+				 WHERE stream_name = 'to_device') p"
 			),
 			&[],
 		)
