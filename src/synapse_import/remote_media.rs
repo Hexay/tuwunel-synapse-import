@@ -12,7 +12,7 @@ use tuwunel_service::Services;
 
 use super::{
 	Report,
-	media::{File, content_path, store},
+	media::{Copied, File, content_path, store},
 	source::Source,
 };
 
@@ -34,15 +34,17 @@ pub(super) async fn import(
 	);
 
 	let mut missing: usize = 0;
+	let mut copied = Copied::start(report, dry_run);
 	while let Some(row) = rows.try_next().await? {
 		let (origin, media_id): (&str, &str) = (row.get(0), row.get(1));
-		match import_media(services, media_store, dry_run, &row).await {
+		match import_media(services, media_store, &mut copied, &row).await {
 			| Ok(true) => Report::count(&mut report.remote_media),
 			| Ok(false) => Report::count(&mut missing),
 			| Err(e) => report.skip(format!("remote media mxc://{origin}/{media_id}: {e}")),
 		}
 	}
 
+	copied.finish(report);
 	if missing > 0 {
 		report.skip(format!(
 			"{missing} cached remote media files were missing from the media store: tuwunel \
@@ -57,7 +59,7 @@ pub(super) async fn import(
 async fn import_media(
 	services: &Services,
 	media_store: &Path,
-	dry_run: bool,
+	copied: &mut Copied,
 	row: &Row,
 ) -> Result<bool> {
 	if row.get::<_, bool>(5) {
@@ -89,7 +91,7 @@ async fn import_media(
 		filename: row.get(3),
 	};
 
-	store(services, &mxc, None, &file, dry_run)
+	store(services, &mxc, None, &file, copied)
 		.await
 		.map(|()| true)
 }

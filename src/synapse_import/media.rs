@@ -5,6 +5,7 @@
 use std::{
 	path::{Path, PathBuf},
 	pin::pin,
+	time::{Duration, Instant},
 };
 
 use futures::TryStreamExt;
@@ -35,25 +36,27 @@ pub(super) async fn import(
 			.await?
 	);
 
+	let mut copied = Copied::start(report, dry_run);
 	while let Some(row) = rows.try_next().await? {
 		let Some(media_id) = row.get::<_, Option<&str>>(0) else {
 			report.skip("media without a media ID".to_owned());
 			continue;
 		};
 
-		match import_media(services, media_store, dry_run, media_id, &row).await {
+		match import_media(services, media_store, &mut copied, media_id, &row).await {
 			| Ok(()) => Report::count(&mut report.media),
 			| Err(e) => report.skip(format!("media {media_id}: {e}")),
 		}
 	}
 
+	copied.finish(report);
 	Ok(())
 }
 
 async fn import_media(
 	services: &Services,
 	media_store: &Path,
-	dry_run: bool,
+	copied: &mut Copied,
 	media_id: &str,
 	row: &Row,
 ) -> Result {
@@ -77,8 +80,76 @@ async fn import_media(
 		filename: row.get(2),
 	};
 
-	store(services, &mxc, user_id.as_deref(), &file, dry_run).await
+	store(services, &mxc, user_id.as_deref(), &file, copied).await
 }
+
+/// The media bytes the import copies, and in a dry run how fast a sample of
+/// them read: the dry run doesn't copy, so its own duration leaves the copy
+/// out of the downtime it measures.
+#[derive(Debug, Default)]
+pub(super) struct Copied {
+	dry_run: bool,
+	bytes: u64,
+	sampled: u64,
+	spent: Duration,
+}
+
+/// Read in full per dry run, for the throughput estimate.
+const SAMPLE_BYTES: u64 = 256 * 1024 * 1024;
+
+impl Copied {
+	/// Carries on from the media phase before, if any.
+	pub(super) fn start(report: &mut Report, dry_run: bool) -> Self {
+		Self {
+			dry_run,
+			..std::mem::take(&mut report.media_copied)
+		}
+	}
+
+	pub(super) fn finish(self, report: &mut Report) {
+		report.media_bytes = self.bytes;
+		report.media_copy_estimate_secs = self.estimate().filter(|_| self.dry_run);
+
+		report.media_copied = self;
+	}
+
+	fn estimate(&self) -> Option<u64> {
+		let per_byte = self.spent.as_secs_f64() / u64_f64(self.sampled.max(1));
+		(self.sampled > 0).then(|| f64_secs(per_byte * u64_f64(self.bytes)))
+	}
+
+	async fn check(&mut self, path: &Path) -> std::io::Result<()> {
+		let length = tokio::fs::metadata(path).await?.len();
+		if self.sampled < SAMPLE_BYTES {
+			let started = Instant::now();
+			let read = tokio::fs::read(path).await?;
+			self.spent = self.spent.saturating_add(started.elapsed());
+			self.sampled = self.sampled.saturating_add(len(&read));
+		} else {
+			tokio::fs::File::open(path).await.map(drop)?;
+		}
+
+		self.bytes = self.bytes.saturating_add(length);
+		Ok(())
+	}
+}
+
+fn len(bytes: &[u8]) -> u64 { u64::try_from(bytes.len()).unwrap_or(u64::MAX) }
+
+#[expect(
+	clippy::cast_precision_loss,
+	clippy::as_conversions,
+	reason = "an estimate"
+)]
+fn u64_f64(n: u64) -> f64 { n as f64 }
+
+#[expect(
+	clippy::cast_possible_truncation,
+	clippy::cast_sign_loss,
+	clippy::as_conversions,
+	reason = "an estimate"
+)]
+fn f64_secs(secs: f64) -> u64 { secs.ceil() as u64 }
 
 /// A file in Synapse's media store and what it was served as.
 pub(super) struct File<'a> {
@@ -87,21 +158,22 @@ pub(super) struct File<'a> {
 	pub(super) filename: Option<&'a str>,
 }
 
-/// Stores `file` as `mxc`. In a dry run, only checks the file can be opened:
-/// the media store may be remote, and a rehearsal mustn't fill it.
+/// Stores `file` as `mxc`. In a dry run, only checks the file can be read
+/// (see [`Copied`]): the media store may be remote, and a rehearsal mustn't
+/// fill it.
 pub(super) async fn store(
 	services: &Services,
 	mxc: &Mxc<'_>,
 	user_id: Option<&UserId>,
 	file: &File<'_>,
-	dry_run: bool,
+	copied: &mut Copied,
 ) -> Result {
 	let cannot_read = |e: std::io::Error| err!("cannot read its file: {e}");
 
-	if dry_run {
-		return tokio::fs::File::open(&file.path)
+	if copied.dry_run {
+		return copied
+			.check(&file.path)
 			.await
-			.map(drop)
 			.map_err(cannot_read);
 	}
 
@@ -110,6 +182,7 @@ pub(super) async fn store(
 		.await
 		.map_err(cannot_read)?;
 
+	copied.bytes = copied.bytes.saturating_add(len(&bytes));
 	let content_disposition = make_content_disposition(None, file.content_type, file.filename);
 	services
 		.media

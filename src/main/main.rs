@@ -26,6 +26,11 @@ fn main() -> Result {
 		return Ok(());
 	}
 
+	#[cfg(feature = "synapse_import")]
+	if tuwunel::import::translate_if_requested(&args)? {
+		return Ok(());
+	}
+
 	if args.health_check {
 		return check(&args);
 	}

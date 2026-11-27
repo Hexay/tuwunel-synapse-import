@@ -15,15 +15,46 @@ MAS's database and config too. Synapse's databases are only read.
 - Synapse 1.100 to 1.163 (database schema 84 to 94). Upgrade an older Synapse
   first, and let it finish its background updates.
 - PostgreSQL. A SQLite Synapse can be ported first with Synapse's
-  `synapse_port_db`. The connection to it is not encrypted, so run the import
-  on the database host or over a trusted network.
+  `synapse_port_db`. TLS follows libpq's `sslmode`: the default `prefer` and
+  `require` encrypt without checking the server's certificate; `verify-ca`
+  and `verify-full` check it against `sslrootcert` (a PEM file), or the
+  system's roots when it is unset or `system`. Client certificates aren't
+  supported. Managed databases that require TLS (RDS and the like) work with
+  `?sslmode=verify-full&sslrootcert=<their CA bundle>`.
 - A Tuwunel built with the `synapse_import` feature:
   `cargo build --release --features synapse_import`.
 - A new, empty Tuwunel database.
 
 ## 1. Configure Tuwunel
 
-Configure Tuwunel as you would for a new server, plus these settings:
+Pass `--import-synapse` once per `-c` Synapse runs with, in the same order: a
+file, or a directory whose `*.yaml` files are read in name order. They merge
+as in Synapse, a later file's top-level keys replacing earlier ones whole. The
+Debian package needs `--import-synapse /etc/matrix-synapse/homeserver.yaml
+--import-synapse /etc/matrix-synapse/conf.d`. Worker configs (any file with
+`worker_app` or `worker_name`) are left out with a warning; a setting only a
+worker had, such as a media worker's `media_store_path`, must be in the main
+config. One more file passed last overrides a setting for the import only.
+
+Start from a translation of Synapse's config:
+
+```text
+tuwunel --import-synapse homeserver.yaml --translate-synapse-config tuwunel.toml
+```
+
+It needs no database. It writes `server_name`, `signing_key_path`, the
+pepper, ports, `well_known`, federation policy (`federation_domain_whitelist`
+as `allowed_remote_server_names_experimental`, `trusted_key_servers` as
+`trusted_servers`, IP denylists), the upload limit (Synapse's default 50M where
+unset; Tuwunel's own is 24 MiB), TURN, URL previews (Synapse previewed any
+domain, Tuwunel needs an allowlist, so it writes `*`), `email` as `smtp`,
+registration and guest access, presence, OIDC providers and LDAP. Each setting
+that maps only in part, or not at all, gets a comment, and everything the
+preflight would refuse or warn about heads the file. Read it all before using
+it: `database_path` is a placeholder.
+
+Otherwise configure Tuwunel as you would for a new server, plus these
+settings:
 
 | Setting | Value |
 |---|---|
@@ -53,8 +84,8 @@ runs in, as Synapse reads them from its own working directory.
 
 ## 2. Rehearse
 
-With Synapse still running, take a copy of its database (`pg_dump`, or a
-snapshot) and rehearse against the copy:
+Rehearse with Synapse still running, against a copy of its database
+(`pg_dump`, or a snapshot), or against the live one:
 
 ```text
 tuwunel -c tuwunel.toml --import-synapse homeserver.yaml \
@@ -67,16 +98,49 @@ The database URLs can instead be given in `TUWUNEL_SYNAPSE_DB` and
 
 `--import-dry-run` imports into a throwaway database beside the real one and
 deletes it afterwards; media files are checked for, not copied. Read the
-report: its `skipped` list names everything that won't come across (see
-[What stays behind](#what-stays-behind)), and the counts show what will.
-`--import-verify` checks the throwaway database against Synapse's before it
-is deleted (media aside). The run's length is a guide to the downtime the
-real import needs.
+report: its `warnings` list what the config can't carry over, its `skipped`
+list names everything that won't come across (see
+[What stays behind](#what-stays-behind)), and the counts show what will. The
+log groups `skipped` by kind, with a count and a few samples each; the report
+keeps every line. `--import-verify` checks the throwaway database against
+Synapse's before it is deleted (media aside).
+
+The run's length, plus `media_copy_estimate_secs`, is a guide to the downtime
+the real import needs. The dry run reads only the first 256 MiB of media and
+times that, so the estimate is the media store's read speed applied to all of
+`media_bytes`; writing the copy adds to it. `--import-verify` at the cutover
+is a second full pass inside the downtime.
+
+Against a live database the dry run reads one consistent read-only snapshot.
+What only a running Synapse causes (other clients connected, queued
+federation events, unfinished background updates, partial-state rooms) is a
+warning there and a refusal in a real import. The snapshot holds back
+PostgreSQL's vacuum for as long as the run lasts, so a very large live
+database grows meanwhile; prefer a copy for those.
 
 The import refuses to start, listing every problem at once, if something is
 wrong: a different server name or signing key, an unsupported schema, a
 missing pepper, Synapse still connected to its database, unfinished Synapse
-work, or a Tuwunel database that already has users.
+work, or a Tuwunel database that already has users. Synapse's config can
+refuse it too:
+
+- `media_storage_providers` (S3 and the like): Synapse may have deleted the
+  local copies, and the import reads only `media_store_path`. Copy the media
+  back (`aws s3 sync s3://<bucket>/ <media_store_path>/`), then pass one more
+  file, last, with `media_storage_providers: []`.
+- `databases:` with the `state` data store in its own database: pass that one
+  as `--synapse-state-db` (or `TUWUNEL_SYNAPSE_STATE_DB`).
+
+It warns, and goes on, for settings Tuwunel handles differently or not at
+all: `modules` and `password_providers` (Tuwunel runs no Synapse modules; for
+`matrix-synapse-ldap3`, set `[global.ldap]` and LDAP users log in with the
+same localpart), SAML, CAS and JWT logins, `serve_server_wellknown` (set
+`well_known.server`, or other servers lose the delegation when their cached
+copy expires, a day or two after the cutover), `federation_domain_whitelist`
+(Tuwunel federates with every server unless told otherwise),
+`trusted_key_servers` other than matrix.org, a TLS listener, `retention` and
+`media_retention` (Tuwunel never purges), email notifications (never sent),
+and `enable_media_repo: false`.
 
 ## 3. Cut over
 

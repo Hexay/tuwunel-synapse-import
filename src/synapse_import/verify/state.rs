@@ -15,20 +15,30 @@ type State = BTreeMap<(String, String), String>;
 /// Why the import couldn't place an event Synapse has, as rooms/state.rs
 /// finds it: no state group, or a group whose ancestry is missing.
 pub(super) async fn unplaceable(ctx: &Ctx<'_>, event_id: &str) -> Result<Option<String>> {
+	// Two queries: the state tables may be in their own database (--synapse-state-db).
+	let group: Option<i64> = ctx
+		.source
+		.rows("SELECT state_group FROM event_to_state_groups WHERE event_id = $1", &[
+			&event_id,
+		])
+		.await?
+		.first()
+		.map(|row| row.get(0));
+
+	let Some(group) = group else {
+		return Ok(Some("Synapse doesn't record the state before it".to_owned()));
+	};
+
 	let rows = ctx
 		.source
+		.state()
 		.rows(
-			"WITH RECURSIVE chain(id) AS (SELECT state_group FROM event_to_state_groups WHERE \
-			 event_id = $1 UNION SELECT e.prev_state_group FROM chain JOIN state_group_edges e \
-			 ON e.state_group = chain.id) SELECT id, EXISTS (SELECT 1 FROM state_groups g WHERE \
-			 g.id = chain.id) FROM chain",
-			&[&event_id],
+			"WITH RECURSIVE chain(id) AS (SELECT $1::bigint UNION SELECT e.prev_state_group \
+			 FROM chain JOIN state_group_edges e ON e.state_group = chain.id) SELECT id, EXISTS \
+			 (SELECT 1 FROM state_groups g WHERE g.id = chain.id) FROM chain",
+			&[&group],
 		)
 		.await?;
-
-	if rows.is_empty() {
-		return Ok(Some("Synapse doesn't record the state before it".to_owned()));
-	}
 
 	Ok(rows
 		.iter()

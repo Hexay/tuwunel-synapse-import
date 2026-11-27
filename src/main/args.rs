@@ -118,9 +118,12 @@ pub struct Args {
 	#[cfg(feature = "synapse_import")]
 	/// Import a stopped Synapse server into this new database, then exit. The
 	/// value is Synapse's homeserver.yaml; its database is --synapse-db.
+	/// Repeat it for each further -c Synapse runs with (a file, or a
+	/// directory such as the Debian package's conf.d/): they merge as in
+	/// Synapse, later top-level keys replacing earlier ones.
 	#[arg(
 		long,
-		requires = "synapse_db",
+		action = ArgAction::Append,
 		conflicts_with_all = [
 			"config_command",
 			"health_check",
@@ -130,12 +133,14 @@ pub struct Args {
 			"execute",
 		],
 	)]
-	pub import_synapse: Option<PathBuf>,
+	pub import_synapse: Vec<PathBuf>,
 
 	#[cfg(feature = "synapse_import")]
 	/// Synapse's PostgreSQL database for --import-synapse, as a libpq connection
 	/// string or `postgresql://` URL. Port a SQLite one with synapse_port_db.
-	/// The connection is not encrypted; use a local or otherwise trusted link.
+	/// TLS follows libpq's sslmode (default prefer, which checks no
+	/// certificate); verify-full or verify-ca check it against sslrootcert, or
+	/// the system's roots without one.
 	#[arg(
 		long,
 		env = "TUWUNEL_SYNAPSE_DB",
@@ -143,6 +148,24 @@ pub struct Args {
 		requires = "import_synapse"
 	)]
 	pub synapse_db: Option<String>,
+
+	#[cfg(feature = "synapse_import")]
+	/// For a Synapse whose `databases:` config keeps the state data store in a
+	/// database of its own: that database, like --synapse-db.
+	#[arg(
+		long,
+		env = "TUWUNEL_SYNAPSE_STATE_DB",
+		hide_env_values = true,
+		requires = "synapse_db"
+	)]
+	pub synapse_state_db: Option<String>,
+
+	#[cfg(feature = "synapse_import")]
+	/// Write a tuwunel config translated from --import-synapse's Synapse
+	/// config to this file ("-" for standard output), with a comment for each
+	/// setting that doesn't map, then exit. Needs no database.
+	#[arg(long, requires = "import_synapse")]
+	pub translate_synapse_config: Option<PathBuf>,
 
 	#[cfg(feature = "synapse_import")]
 	/// For --import-synapse of a Synapse that delegated logins to the Matrix
@@ -539,7 +562,7 @@ pub fn update(mut config: Figment, args: &Args) -> Result<Figment> {
 	}
 
 	#[cfg(feature = "synapse_import")]
-	let importing = args.import_synapse.is_some();
+	let importing = !args.import_synapse.is_empty();
 	#[cfg(not(feature = "synapse_import"))]
 	let importing = false;
 

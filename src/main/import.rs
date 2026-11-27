@@ -2,26 +2,50 @@
 //! verify, then stop.
 #![cfg(feature = "synapse_import")]
 
-use std::{io::ErrorKind, path::Path, sync::Arc, time::Duration};
+use std::{
+	io::{ErrorKind, Write},
+	path::Path,
+	sync::Arc,
+	time::Duration,
+};
 
-use tuwunel_core::{Err, Error, Result};
+use tuwunel_core::{Err, Error, Result, err};
 use tuwunel_synapse_import::{self as synapse_import, Import, verify};
 
 use crate::{Args, Runtime, Server, async_run, async_start, async_stop};
 
-/// Runs the import the arguments ask for, if any. Returns whether one ran.
-pub fn exec_if_requested(server: &Arc<Server>, runtime: &Runtime, args: &Args) -> Result<bool> {
-	let Some(synapse_config) = &args.import_synapse else {
+/// Writes the --translate-synapse-config the arguments ask for, if any, before
+/// any tuwunel config or database is opened. Returns whether it ran.
+pub fn translate_if_requested(args: &Args) -> Result<bool> {
+	let Some(out) = &args.translate_synapse_config else {
 		return Ok(false);
 	};
+
+	let config = synapse_import::translate_config(&args.import_synapse)?;
+	if out.as_os_str() == "-" {
+		std::io::stdout().write_all(config.as_bytes())?;
+	} else {
+		std::fs::write(out, config)
+			.map_err(|e| err!("Cannot write the translated config to {}: {e}", out.display()))?;
+	}
+
+	Ok(true)
+}
+
+/// Runs the import the arguments ask for, if any. Returns whether one ran.
+pub fn exec_if_requested(server: &Arc<Server>, runtime: &Runtime, args: &Args) -> Result<bool> {
+	if args.import_synapse.is_empty() {
+		return Ok(false);
+	}
 
 	let Some(synapse_db) = &args.synapse_db else {
 		return Err!("--import-synapse needs --synapse-db");
 	};
 
 	let import = Import {
-		synapse_config: synapse_config.clone(),
+		synapse_config: args.import_synapse.clone(),
 		synapse_db: synapse_db.clone(),
+		synapse_state_db: args.synapse_state_db.clone(),
 		mas_db: args.mas_db.clone(),
 		mas_config: args.mas_config.clone(),
 		resume: args.import_resume,

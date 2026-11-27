@@ -1,10 +1,13 @@
 //! Read-only access to Synapse's PostgreSQL database.
 
+mod conninfo;
+mod tls;
+
 use futures::{Stream, TryStreamExt};
 use ruma::{OwnedUserId, UserId, serde::Raw};
 use serde_json::{Value, value::RawValue};
 use tokio::task::JoinHandle;
-use tokio_postgres::{Client, NoTls, Row, types::ToSql};
+use tokio_postgres::{Client, Row, types::ToSql};
 use tuwunel_core::{Err, Result, err, error};
 
 /// One read-only snapshot of Synapse's database, shared by every phase.
@@ -17,9 +20,30 @@ pub(super) struct Source {
 	streams: Client,
 	pids: Vec<i32>,
 	connections: [JoinHandle<()>; 2],
+	state: Option<Box<Self>>,
 }
 
 impl Source {
+	/// Synapse's database, and the one holding its state groups where its
+	/// config's `databases:` splits them off.
+	pub(super) async fn synapse(db: &str, state_db: Option<&str>) -> Result<Self> {
+		let mut source = Self::connect(db).await?;
+		if let Some(state_db) = state_db {
+			let state = Self::connect(state_db)
+				.await
+				.map_err(|e| err!("--synapse-state-db: {e}"))?;
+
+			source.state = Some(Box::new(state));
+		}
+
+		Ok(source)
+	}
+
+	/// Where `state_groups`, `state_groups_state` and `state_group_edges` are.
+	pub(super) fn state(&self) -> &Self { self.state.as_deref().unwrap_or(self) }
+
+	pub(super) fn has_state_db(&self) -> bool { self.state.is_some() }
+
 	/// Connects and opens the snapshot. The transactions are read-only, so the
 	/// import can never write to Synapse.
 	pub(super) async fn connect(url: &str) -> Result<Self> {
@@ -55,6 +79,7 @@ impl Source {
 			streams,
 			pids,
 			connections: [first, second],
+			state: None,
 		})
 	}
 
@@ -158,7 +183,9 @@ impl Drop for Source {
 
 /// A connection inside a read-only repeatable-read transaction.
 async fn open(url: &str) -> Result<(Client, JoinHandle<()>)> {
-	let (client, connection) = tokio_postgres::connect(url, NoTls)
+	let (config, verify) = conninfo::parse(url)?;
+	let (client, connection) = config
+		.connect(tls::MakeRustls::new(&verify)?)
 		.await
 		.map_err(|e| err!("Cannot connect to the Synapse database: {e}"))?;
 

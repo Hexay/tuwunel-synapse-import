@@ -7,7 +7,7 @@
 use std::{ops::RangeInclusive, path::Path};
 
 use ruma::signatures::Ed25519KeyPair;
-use tuwunel_core::{Err, Result, info};
+use tuwunel_core::{Err, Result, info, warn};
 use tuwunel_service::{Services, server_keys::read_synapse_key_file};
 
 use super::{config::SynapseConfig, mas::Mas, source::Source};
@@ -27,21 +27,37 @@ const MUST_BE_EMPTY: [(&str, &str); 3] = [
 	("background_updates", "Synapse's own database updates haven't finished"),
 ];
 
-/// Lists every problem at once rather than stopping at the first.
+/// Lists every problem at once rather than stopping at the first, and
+/// returns the warnings. A dry run may rehearse against a running Synapse:
+/// its read-only snapshot is consistent, so what only a live server causes
+/// warns there instead of refusing.
 pub(super) async fn check(
 	services: &Services,
 	config: &SynapseConfig,
 	source: &Source,
 	mas: Option<&Mas>,
 	resuming: bool,
-) -> Result {
-	let mut problems = Vec::new();
+	dry_run: bool,
+) -> Result<Vec<String>> {
+	let audit = config.audit(source.has_state_db());
+	let (mut problems, mut warnings) = (audit.refusals, audit.warnings);
+	let mut live_found = Vec::new();
 	let mut problem = |p: String| problems.push(p);
+	let mut live = |p: String| live_found.push(p);
 
 	check_identity(services, config, &mut problem);
-	check_auth(services, config, mas, &mut problem).await?;
-	let schema = check_source(source, &mut problem).await?;
+	check_auth(services, config, mas, &mut problem, &mut live).await?;
+	let schema = check_source(source, &mut problem, &mut live).await?;
 	check_target(services, source, resuming, &mut problem).await?;
+
+	match dry_run {
+		| true => warnings.extend(live_found.into_iter().map(live_warning)),
+		| false => problems.extend(live_found),
+	}
+
+	for warning in &warnings {
+		warn!("Synapse import: {warning}");
+	}
 
 	if !problems.is_empty() {
 		return Err!("Cannot import from Synapse:\n- {}", problems.join("\n- "));
@@ -49,7 +65,11 @@ pub(super) async fn check(
 
 	let server_name = services.globals.server_name();
 	info!("Preflight passed: Synapse schema {schema}, server {server_name}");
-	Ok(())
+	Ok(warnings)
+}
+
+fn live_warning(problem: String) -> String {
+	format!("{problem} (only a warning in a dry run, which reads a consistent snapshot)")
 }
 
 /// The same server name and signing key, so other servers see the same server.
@@ -67,6 +87,7 @@ async fn check_auth(
 	config: &SynapseConfig,
 	mas: Option<&Mas>,
 	problem: &mut impl FnMut(String),
+	live: &mut impl FnMut(String),
 ) -> Result {
 	let pepper = config.password_config.pepper.as_deref();
 	let ours = services.config.imported_bcrypt_pepper.as_deref();
@@ -77,7 +98,7 @@ async fn check_auth(
 	if let Some(mas) = mas.filter(|_| config.delegates_auth()) {
 		mas.check(services, problem).await?;
 		if let Some(clients) = other_clients(&mas.source).await? {
-			problem(format!(
+			live(format!(
 				"other clients are connected to MAS's database ({clients}); stop MAS first"
 			));
 		}
@@ -87,7 +108,11 @@ async fn check_auth(
 }
 
 /// A supported, idle Synapse database; returns its schema version.
-async fn check_source(source: &Source, problem: &mut impl FnMut(String)) -> Result<i32> {
+async fn check_source(
+	source: &Source,
+	problem: &mut impl FnMut(String),
+	live: &mut impl FnMut(String),
+) -> Result<i32> {
 	if !source.has_table("schema_version").await? {
 		return Err!("--synapse-db is not a Synapse database: it has no schema_version table");
 	}
@@ -100,15 +125,26 @@ async fn check_source(source: &Source, problem: &mut impl FnMut(String)) -> Resu
 
 	problem_if(schema_problem(schema), problem);
 
-	if let Some(clients) = other_clients(source).await? {
-		problem(format!(
-			"other clients are connected to Synapse's database ({clients}); stop Synapse and \
-			 its workers first, or both servers will accept messages the other never sees"
-		));
+	for (db, source) in [("", source)].into_iter().chain(
+		source
+			.has_state_db()
+			.then(|| ("state ", source.state())),
+	) {
+		if let Some(clients) = other_clients(source).await? {
+			live(format!(
+				"other clients are connected to Synapse's {db}database ({clients}); stop \
+				 Synapse and its workers first, or both servers will accept messages the other \
+				 never sees"
+			));
+		}
+	}
+
+	if source.has_state_db() && !source.state().has_table("state_groups").await? {
+		problem("--synapse-state-db has no state_groups table".into());
 	}
 
 	for (table, why) in MUST_BE_EMPTY {
-		problem_if(unfinished_problem(table, why, source.count(table).await?), problem);
+		problem_if(unfinished_problem(table, why, source.count(table).await?), live);
 	}
 
 	Ok(schema)
