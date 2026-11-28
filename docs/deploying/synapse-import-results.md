@@ -1,0 +1,151 @@
+# Synapse import: after the import
+
+Part of [Migrating from Synapse](migrating-from-synapse.md).
+
+## Verifying the import
+
+`--import-verify` compares Synapse's database with what Tuwunel now holds,
+after the import (or delta) and before Tuwunel starts. To verify later
+(before Tuwunel has run, since anything it does afterwards shows up as a
+difference), use `--import-verify-only` in place of it: that opens Tuwunel's
+database read-only and imports nothing. Both read Synapse's database in a
+read-only transaction, so neither database is written. To verify while
+Tuwunel serves, run `--import-verify-only` on a copy of Tuwunel's database
+taken before its first start.
+
+It checks, Synapse against Tuwunel, in both directions (so a stale device,
+token or event left by a shadow import shows as a mismatch):
+
+- users (and their deactivated, erased, admin, locked and suspended flags), profiles,
+  devices, and that each device's access token still signs in as it;
+- device keys, cross-signing keys, one-time key counts, unused fallback
+  keys, key backup versions and their key counts;
+- each room's version and directory listing; its whole timeline, in the
+  order clients page it; its current state, entry by entry; its joined,
+  invited and knocking members, including invites from other servers to rooms
+  this server isn't in, and its users' knocks on them; and its forward
+  extremities;
+- in depth, for a sample of each room's events: the stored event against
+  Synapse's (or its redaction, where Synapse has a redaction for it or the
+  sender was erased), that its reference hash still gives its event ID, that
+  its hashes and signatures re-verify against the keys either server holds
+  (nothing is fetched), and that its whole auth chain is stored;
+- aliases, account data, room tags, push rules, filters, read receipts, and
+  local media (for a sample, byte for byte).
+
+`--import-verify-sample N` sets the events per room checked in depth, and the
+media files compared byte for byte (default 32; 0 checks every one), and
+`--import-verify-seed` picks the sample, so a rerun checks the same events.
+Everything else is checked in full, streaming, so memory doesn't grow with
+history.
+
+The summary goes to the log; `--import-verify-report verify.json` also
+writes it as JSON, with a `verify.txt` summary beside it. Each domain shows
+its counts on both sides, what matched, and what was excused: rows the
+import reports as not imported (a malformed row, an event Tuwunel can't
+store, a quarantined file) are excused rather than counted missing. Every
+mismatch is listed with what it concerns, and any mismatch makes the run
+exit with an error. Events signed by a server whose key neither database
+holds are counted as unverifiable.
+
+## What stays behind
+
+Pending invites from other servers, and your users' knocks on their rooms,
+come across with the room preview Synapse showed. Rooms users forgot stay
+forgotten, status messages are kept (everyone shows offline until their
+client syncs again), and Synapse's cache of other servers' media is carried
+over, so media from servers that are gone still loads. Delayed events Synapse
+hadn't sent yet (MatrixRTC leave events, mostly) keep their IDs and due times:
+one already overdue is sent when Tuwunel starts. Devices keep the time and
+address Synapse last saw them at.
+
+The report lists each of these it finds:
+
+- Events Tuwunel can't store: old-room events with floats in their content,
+  and rooms on a version Tuwunel doesn't support. Events Synapse rejected are
+  counted (`rejected`), not imported: Tuwunel would treat them as accepted.
+- Gaps in the middle of a room's history, which Synapse fills when a client
+  pages back across one: Tuwunel only fetches history from before a room's
+  oldest event, so those events stay missing.
+- Open third-party (email) invites: Tuwunel can't redeem them when the
+  address is bound to an account, so invite those users again.
+- Phone numbers (Tuwunel binds email only), per-user rate limit overrides,
+  and event, room and user reports.
+- Email pushers Tuwunel can't mail, for want of SMTP or because the address
+  isn't on the account. Imported notifications are never mailed: a pusher
+  mails only what arrives after its first start.
+- Restrictions Tuwunel has no exact equivalent for, mapped to the closest one:
+  a shadow-banned user is suspended (they can read, but their sends fail
+  visibly), and a user awaiting registration approval is locked until an
+  admin unlocks them.
+- Guests, the server-notices user (Tuwunel sends no server notices) and local
+  room members without an account: each becomes a deactivated account, counted
+  as `reserved`, so nobody can register the name and inherit its messages.
+- To-device messages Synapse hadn't yet delivered to other servers, and
+  deactivations it hadn't finished, whose users may still be in rooms.
+- Synapse's cache of remote users' devices (`device_lists_remote_cache`),
+  counted. Tuwunel keeps no copy of other servers' device keys and asks
+  their server on every key query, so while a server is unreachable its
+  users' devices and cross-signing keys can't be found: sessions that already
+  know them keep encrypting to them, but a device signed in after the move
+  sees none, and can't verify them, until that server is back. Synapse's copy
+  of remote users' cross-signing keys is imported, so your users'
+  verification of remote users carries over.
+- Work Synapse hadn't finished sending: appservice transactions (those bridges
+  miss the events in them), device list updates and the latest events for
+  other servers (they catch up from the next event they receive).
+- Admin tasks Synapse hadn't finished, such as room deletions and history
+  purges: run them again in Tuwunel's admin room.
+- Thread subscriptions (MSC4306), sticky events (MSC4354; imported, and still
+  sticky only until their hour is up), per-user experimental features, and
+  rooms published in appservice network directories (bridges publish them
+  again, or publish them in the public directory).
+- Identity server bindings: Tuwunel doesn't talk to identity servers, so
+  removing an address or deactivating an account leaves the binding there;
+  remove it at the identity server if needed.
+- Account expiry dates (`account_validity`) and room retention policies:
+  Tuwunel neither expires accounts nor purges old messages.
+- Cached remote media whose file was already gone from Synapse's media store,
+  counted: Tuwunel fetches it again on demand. Remote thumbnails are
+  generated again.
+- With MAS: personal access tokens (MAS kept only their hashes), sessions
+  from the client-credentials grant, and OAuth clients with a client secret
+  (Tuwunel serves public clients only; they register again).
+- Single sign-on links whose provider has no matching `identity_provider`,
+  or whose external ID came from a claim that provider's `subject_claim`
+  doesn't name.
+- Rows Synapse stored malformed, each named in the report.
+
+Unread counts come across as Synapse last computed them, but not the unread
+message count of its experimental MSC2654, which Tuwunel doesn't keep.
+
+A delta doesn't carry these changes made after the shadow, and verify
+doesn't flag them: notifications Synapse dropped once read, deleted
+registration tokens, rooms unblocked, and room keys deleted from a backup
+version that still exists. Where they matter, repeat them on Tuwunel.
+
+## Differences clients may notice
+
+The data comes across; these are places where Tuwunel itself behaves
+differently from Synapse:
+
+- `/notifications` marks an entry read by the room's or its thread's latest
+  receipt, where Synapse took the user's latest receipt in the room, in any
+  thread. It lists imported entries room by room in import order rather than
+  interleaved by time.
+- Ignored users: Tuwunel still lists their relations in `/relations` and
+  `/threads`, where Synapse hides them, and answers `/relations` of an event
+  of theirs with `M_UNKNOWN` (Synapse: `M_FORBIDDEN`). It counts their replies
+  in a thread's count, and hides their public read receipts, which Synapse
+  shows.
+- An erased user's (GDPR-erased) messages are hidden from everyone, where
+  Synapse still showed them to users who were in the room when they were
+  sent.
+- Thumbnails are always PNG; Synapse kept JPEG for JPEG images. Sizes match.
+- A presence change reaches other servers with the next federation
+  transaction, not on its own as Synapse sends it.
+- Device names over federation: with `allow_device_name_federation` off (the
+  default), other servers see each device's ID as its name; Synapse, with
+  `allow_device_name_lookup_over_federation` off, sent no name at all.
+- Only `/messages` accepts Synapse's pagination tokens; `/context`,
+  `/relations` and threads take Tuwunel's own.

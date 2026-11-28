@@ -108,7 +108,7 @@ Tuwunel.
 | conduwuit? | ✅ Yes. This will be supported at a minimum for one year, but likely indefinitely. |
 | A fork of conduwuit? | ✅ Yes. The database migrates in place on first boot. |
 | Conduit? | ✅ Yes. The RocksDB database migrates in place on first boot. |
-| Synapse? | ✅ Yes, 1.100 to 1.163 on PostgreSQL, with a build that has the `synapse_import` feature. See [Migrating from Synapse](docs/deploying/migrating-from-synapse.md). |
+| Synapse? | ✅ Yes, 1.100 to 1.164 on PostgreSQL or SQLite, with a build that has the `synapse_import` feature. See [Migrating from Synapse](docs/deploying/migrating-from-synapse.md). |
 | Any other Conduit fork? | ❌ No. The migration must be explicitly listed in this table. |
 
 ## Tuwunel<sup>💕</sup>

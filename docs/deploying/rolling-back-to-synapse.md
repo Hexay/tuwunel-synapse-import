@@ -15,6 +15,10 @@ Tuwunel adds messages Synapse will never have.
   clients, bridges receive events, federation with your main peers works.
 - Keep the old reverse-proxy config at hand, so switching back is one change.
 
+Before Tuwunel's first start (after a dry run, a shadow, a delta or a plain
+import), nothing needs undoing: start Synapse again. Tuwunel has handed out
+no keys and rotated no tokens yet.
+
 ## Assessing a rollback
 
 Stop Tuwunel, then, with the same configs the import used:
@@ -46,7 +50,10 @@ MAS's.
 1. Stop Tuwunel.
 2. Run the assessment above and read the report.
 3. Apply the SQL to Synapse's database:
-   `psql postgresql://synapse@localhost/synapse -f rollback.sql`.
+   `psql postgresql://synapse@localhost/synapse -f rollback.sql`, or for
+   SQLite `sqlite3 homeserver.db < rollback.sql` (only the PostgreSQL path
+   is tested). Keys whose IDs hold a backslash are left out of the SQL and
+   named in the JSON: delete those by hand.
 4. Start Synapse (and MAS) and point the reverse proxy back at it.
 5. Tell the users in `refreshed_sessions` and `new_sessions` to sign in again,
    and those in `new_users` that their accounts are gone.

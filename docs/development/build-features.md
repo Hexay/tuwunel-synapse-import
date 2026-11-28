@@ -33,7 +33,7 @@ The public Cargo feature surface is defined in [`src/main/Cargo.toml`](https://g
 | `s3_storage` | ✔️ | Store media on Amazon S3 and S3-compatible services through `[global.storage_provider.<ID>.s3]` providers. Supports presigned download redirects (`media.allow_redirect`). Required when such a section sets `url` or `bucket`; a build without it refuses to start then. |
 | `sentry_telemetry` | ✔️ | Sentry error reporting and tracing integration. Enable `telemetry.sentry.enable` and configure `telemetry.sentry.endpoint`. |
 | `synapse_admin` | ✔️ | Synapse admin API, client account suspend and lock endpoints, and the client `whois` alias. Most endpoints require an administrator token; shared-secret registration requires `registration.shared_secret`. |
-| `synapse_import` | × | Import a stopped Synapse server into a new database with `--import-synapse`. Needs Synapse's PostgreSQL database; see [Migrating from Synapse](../deploying/migrating-from-synapse.md). |
+| `synapse_import` | × | Import a Synapse server (PostgreSQL or SQLite) into a new database with `--import-synapse`; not in the published images. See [Migrating from Synapse](../deploying/migrating-from-synapse.md). |
 | `systemd` | ✔️ | Systemd readiness, watchdog, socket activation, and configuration reload notifications. Requires Linux and systemd. |
 | `tokio_console` | × | Tokio task instrumentation for tokio-console. Build with `--cfg tokio_unstable`, enable `tracing.tokio_console` and `logging.global_default`, and omit `release_max_log_level` for release builds. |
 | `tuwunel_mods` | × | Hot reloadable development modules. Build with `--cfg tuwunel_mods` and provide loadable modules; see [Hot Reloading](hot_reload.md). |
@@ -84,7 +84,7 @@ The `main` crate defines every public feature and forwards it to the workspace c
 | `s3_storage` | `service` | `object_store`'s `aws` feature, which adds its cloud client, `crc-fast`, `md-5`, `quick-xml` and `spin`. |
 | `sentry_telemetry` | `router` | `reqwest`, `sentry`, `sentry-tower`, `sentry-tracing`. |
 | `synapse_admin` | `api-admin`, `router` | Optional workspace crate `tuwunel-api-admin`. |
-| `synapse_import` | `main` | Optional workspace crate `tuwunel-synapse-import`, which adds `tokio-postgres`. |
+| `synapse_import` | `main` | Optional workspace crate `tuwunel-synapse-import`, which adds `tokio-postgres`, `rusqlite` (bundled SQLite), `tokio-rustls` and `rustls-platform-verifier`. |
 | `systemd` | `router`, `service` | `sd-notify` on Linux Unix targets. |
 | `tokio_console` | None | `console-subscriber`, plus Tokio tracing support. |
 | `tuwunel_mods` | `core` | `libloading`. |
