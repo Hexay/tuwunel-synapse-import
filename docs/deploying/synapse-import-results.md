@@ -77,7 +77,10 @@ The report lists each of these it finds:
 - Restrictions Tuwunel has no exact equivalent for, mapped to the closest one:
   a shadow-banned user is suspended (they can read, but their sends fail
   visibly), and a user awaiting registration approval is locked until an
-  admin unlocks them.
+  admin unlocks them. Approval counts only where Synapse enforced it
+  (`experimental_features.msc3866` with `enabled` and
+  `require_approval_for_new_accounts`); otherwise Synapse let such users log
+  in, and so does Tuwunel.
 - Guests, the server-notices user (Tuwunel sends no server notices) and local
   room members without an account: each becomes a deactivated account, counted
   as `reserved`, so nobody can register the name and inherit its messages.
@@ -149,3 +152,9 @@ differently from Synapse:
   `allow_device_name_lookup_over_federation` off, sent no name at all.
 - Only `/messages` accepts Synapse's pagination tokens; `/context`,
   `/relations` and threads take Tuwunel's own.
+- History Synapse never fetched in the middle of a room (a gap it left
+  behind a backward extremity) stays missing: Tuwunel backfills only before
+  a room's oldest event, so paging back crosses the gap without filling it.
+- A sliding sync client still holding Synapse's `pos` gets `M_UNKNOWN_POS`
+  and starts its connection again, which also makes it refetch the device
+  lists of everyone it tracks.

@@ -80,6 +80,9 @@ pub(super) fn check_mode(services: &Services, import: &Import) -> Result {
 	}
 }
 
+/// Whether a shadow import, finished or not, was ever started here.
+pub(super) fn present(services: &Services) -> bool { marker_present(services, WATERMARK) }
+
 fn mode_refusal(held: Held, shadow: bool, delta: bool) -> Option<&'static str> {
 	match (held, shadow, delta) {
 		| (Held::Shadow { .. }, false, true)

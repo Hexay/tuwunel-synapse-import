@@ -75,7 +75,8 @@ async fn users(ctx: &mut Ctx<'_>) -> Result {
 
 		if !want_deactivated {
 			ctx.active.insert(user_id.clone());
-			let (locked, suspended) = Restrictions::of(&row, auth.locked).enforced();
+			let (locked, suspended) =
+				Restrictions::of(&row, auth.locked, ctx.config.requires_approval()).enforced();
 			let flags = [
 				("admin", auth.admin, services.admin.user_is_admin(&user_id).await),
 				("locked", locked, services.users.is_locked(&user_id).await),

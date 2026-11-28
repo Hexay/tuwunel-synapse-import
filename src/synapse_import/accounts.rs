@@ -52,7 +52,8 @@ pub(super) async fn import(
 		if auth.guest || reserve::is_notices_user(config, &user_id) {
 			reserve::reserve(services, &user_id, report).await?;
 		} else {
-			import_user(services, &row, &user_id, auth, report).await?;
+			let restrictions = Restrictions::of(&row, auth.locked, config.requires_approval());
+			import_user(services, &row, &user_id, auth, restrictions, report).await?;
 		}
 
 		failpoint::reached("accounts", report.users).await;
@@ -143,6 +144,7 @@ async fn import_user(
 	row: &Row,
 	user_id: &UserId,
 	auth: Auth,
+	restrictions: Restrictions,
 	report: &mut Report,
 ) -> Result {
 	let exists = services.users.exists(user_id).await;
@@ -171,7 +173,7 @@ async fn import_user(
 	}
 
 	import_password(services, user_id, auth.password_hash.as_deref(), exists, report).await?;
-	moderation::import(services, user_id, Restrictions::of(row, auth.locked), report);
+	moderation::import(services, user_id, restrictions, report);
 	import_erased(services, row, user_id, report);
 	Report::count(&mut report.users);
 	Ok(())

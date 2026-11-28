@@ -28,7 +28,7 @@ use tokio::{sync::Notify, time::timeout_at};
 use tuwunel_core::{
 	Err, Result, debug,
 	debug::INFO_SPAN_LEVEL,
-	debug_warn,
+	debug_warn, err,
 	error::inspect_log,
 	smallvec::SmallVec,
 	trace,
@@ -129,11 +129,7 @@ pub(crate) async fn sync_events_v5_route(
 	check_to_device(&request.extensions.to_device)?;
 	check_sticky_events(&request.extensions.sticky_events)?;
 
-	let since = request
-		.pos
-		.as_ref()
-		.and_then(|string| string.parse().ok())
-		.unwrap_or(0);
+	let since = parse_pos(request.pos.as_deref())?;
 
 	let timeout = poll_timeout(request, services.config.client.sync.timeout_max);
 
@@ -294,6 +290,20 @@ pub(crate) async fn sync_events_v5_route(
 	}
 
 	unreachable!("a long poll has no last pass")
+}
+
+/// A pos this server never issued (another server's, such as Synapse's
+/// `<connection>/<stream token>` after a migration) is refused rather than read
+/// as a fresh connection, which answers no device list changes: on
+/// M_UNKNOWN_POS a client restarts without a pos and re-queries the keys of
+/// every user it tracks.
+fn parse_pos(pos: Option<&str>) -> Result<u64> {
+	match pos.filter(|pos| !pos.is_empty()) {
+		| None => Ok(0),
+		| Some(pos) => pos.parse().map_err(|_| {
+			err!(Request(UnknownPos(debug_warn!(?pos, "Unknown stream position; restart sync."))))
+		}),
+	}
 }
 
 /// How long a request may long-poll, in milliseconds.

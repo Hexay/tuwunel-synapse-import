@@ -66,7 +66,19 @@ pub async fn async_exec(server: &Arc<Server>) -> Result {
 		return Ok(());
 	}
 
-	started?;
+	let services = started?;
+
+	#[cfg(feature = "synapse_import")]
+	if let Err(error) = import::refuse_unfinished(&services, server.serve_unfinished_import) {
+		drop(services);
+		server.server.shutdown()?;
+		async_stop(server).await?;
+		signals.await?;
+
+		return Err(error);
+	}
+
+	drop(services);
 	async_run(server).await?;
 	async_stop(server).await?;
 	signals.await?;

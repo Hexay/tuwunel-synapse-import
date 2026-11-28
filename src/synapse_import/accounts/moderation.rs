@@ -13,17 +13,19 @@ pub(in super::super) struct Restrictions {
 	pub(in super::super) locked: bool,
 	pub(in super::super) suspended: bool,
 	pub(in super::super) shadow_banned: bool,
+	/// Pending approval where Synapse enforces it (`requires_approval`); a
+	/// false `approved` is otherwise a flag Synapse never checks.
 	pub(in super::super) unapproved: bool,
 }
 
 impl Restrictions {
 	/// `locked` is Synapse's or, with MAS, MAS's.
-	pub(in super::super) fn of(row: &Row, locked: bool) -> Self {
+	pub(in super::super) fn of(row: &Row, locked: bool, requires_approval: bool) -> Self {
 		Self {
 			locked,
 			suspended: row.get(6),
 			shadow_banned: row.get(7),
-			unapproved: row.get(8),
+			unapproved: requires_approval && row.get::<_, bool>(8),
 		}
 	}
 

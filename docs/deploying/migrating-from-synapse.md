@@ -129,8 +129,10 @@ While Synapse serves:
 
    It reads one consistent snapshot and records how far Synapse's streams had
    got. A shadow that stopped partway is finished by the same command with
-   `--import-resume`, or by the delta. **Don't start Tuwunel on this
-   database**; nothing stops you, and anything it serves would diverge.
+   `--import-resume`, or by the delta. Tuwunel refuses to start on this
+   database until the delta has finished, as it does on any import that
+   stopped partway: anything it served would diverge from Synapse.
+   `--serve-unfinished-import` overrides that, for inspecting a copy.
    For SQLite, shadow-import a `.backup` copy: the shadow refuses a live file.
 
 At cutover:
