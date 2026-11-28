@@ -109,7 +109,6 @@ where
 
 fn run_child(database: &Path, phase: &str) -> Result {
 	let output = Command::new(current_exe()?)
-		.args(["--exact", "a_refused_start_keeps_the_import_startup_wakes"])
 		.env(DATABASE_ENV, database)
 		.env(PHASE_ENV, phase)
 		.output()?;
