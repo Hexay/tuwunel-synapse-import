@@ -41,7 +41,7 @@ fn listeners_discovery_and_federation_policy() {
 		.as_table()
 		.expect("well_known");
 	assert_eq!(well_known["client"].as_str(), Some("https://matrix.example.com"));
-	assert_eq!(well_known["server"].as_str(), Some("matrix.example.com:443"));
+	assert_eq!(well_known["server"].as_str(), Some("example.com:443"));
 	let allowed = global(&table, "allowed_remote_server_names_experimental");
 	assert_eq!(allowed.as_array().expect("a list")[0].as_str(), Some("^a\\.test$"));
 	assert_eq!(
@@ -57,6 +57,19 @@ fn listeners_discovery_and_federation_policy() {
 		Some(1)
 	);
 	assert_eq!(global(&table, "allow_outgoing_presence").as_bool(), Some(false));
+}
+
+#[test]
+fn server_well_known_is_synapses_m_server() {
+	use super::network::server_well_known;
+
+	assert_eq!(server_well_known("example.com"), "example.com:443");
+	assert_eq!(server_well_known("example.com:8448"), "example.com:8448");
+	assert_eq!(server_well_known("[::1]"), "[::1]:443");
+	assert_eq!(server_well_known("[::1]:8448"), "[::1]:8448");
+
+	let (_, table) = translated("server_name: example.com\nserve_server_wellknown: true\n");
+	assert_eq!(table["global"]["well_known"]["server"].as_str(), Some("example.com:443"));
 }
 
 #[test]

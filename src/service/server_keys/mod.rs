@@ -69,13 +69,14 @@ impl crate::Service for Service {
 	fn build(args: &crate::Args<'_>) -> Result<Arc<Self>> {
 		let minimum_valid = Duration::from_hours(1);
 
-		let signing_key_path = args
-			.server
-			.config
+		let config = &args.server.config;
+		let signing_key_path = config.federation.signing_key_path.as_deref();
+		let rotate = config
 			.federation
-			.signing_key_path
-			.as_deref();
-		let (keypair, verify_keys) = keypair::init(args.db, signing_key_path)?;
+			.signing_key_rotate
+			.then_some(&*config.server_name);
+
+		let (keypair, verify_keys) = keypair::init(args.db, signing_key_path, rotate)?;
 		debug_assert!(verify_keys.len() == 1, "only one active verify_key supported");
 
 		Ok(Arc::new(Self {

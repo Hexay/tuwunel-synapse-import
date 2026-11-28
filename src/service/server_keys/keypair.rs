@@ -11,7 +11,9 @@ use base64::{
 	alphabet::STANDARD,
 	engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig},
 };
-use ruma::{api::federation::discovery::VerifyKey, serde::Base64, signatures::Ed25519KeyPair};
+use ruma::{
+	ServerName, api::federation::discovery::VerifyKey, serde::Base64, signatures::Ed25519KeyPair,
+};
 use tuwunel_core::{
 	Err, Result, debug, debug_info, err, error, info, utils, utils::string_from_bytes, warn,
 };
@@ -29,15 +31,18 @@ const ED25519_PKCS8_V1_PREFIX: [u8; 16] = [
 /// Initializes the local keypair and its active verify-key map.
 ///
 /// A configured `signing_key_path` is imported first, and refused if the
-/// database already holds a different or undecodable key. A missing keypair
-/// is otherwise generated immediately. If a stored keypair cannot be decoded,
-/// its row is removed but the current call still returns that error.
+/// database already holds a different or undecodable key, unless `rotate`
+/// names this server: then the stored key is retired (see `rotate.rs`). A
+/// missing keypair is otherwise generated immediately. If a stored keypair
+/// cannot be decoded, its row is removed but the current call still returns
+/// that error.
 pub(super) fn init(
 	db: &Arc<Database>,
 	signing_key_path: Option<&Path>,
+	rotate: Option<&ServerName>,
 ) -> Result<(Box<Ed25519KeyPair>, VerifyKeys)> {
 	if let Some(path) = signing_key_path {
-		import(db, path)?;
+		import(db, path, rotate)?;
 	}
 
 	let keypair = load(db).inspect_err(|_e| {
@@ -81,7 +86,7 @@ pub fn read_synapse_key_file(path: &Path) -> Result<(Ed25519KeyPair, String, Vec
 	Ok((keypair, version, der))
 }
 
-fn import(db: &Arc<Database>, path: &Path) -> Result {
+fn import(db: &Arc<Database>, path: &Path, rotate: Option<&ServerName>) -> Result {
 	let (imported, version, der) = read_synapse_key_file(path)?;
 
 	let stored = match db["global"].get_blocking(b"keypair") {
@@ -106,6 +111,18 @@ fn import(db: &Arc<Database>, path: &Path) -> Result {
 
 	let matches = stored_key.version() == imported.version()
 		&& stored_key.public_key() == imported.public_key();
+
+	if !matches && let Some(server_name) = rotate {
+		rotate::retire(db, server_name, &stored_key, &version)?;
+		db["global"].raw_put(b"keypair", &(version.clone(), der));
+		warn!(
+			"Retired signing key ed25519:{} into old_verify_keys; signing with \
+			 ed25519:{version} from {path:?}. Unset signing_key_rotate.",
+			stored.0
+		);
+
+		return Ok(());
+	}
 
 	if !matches {
 		return Err!(Config(
@@ -234,5 +251,6 @@ fn remove(db: &Arc<Database>) {
 	global.remove(b"keypair");
 }
 
+mod rotate;
 #[cfg(test)]
 mod tests;
