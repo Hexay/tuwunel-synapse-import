@@ -82,6 +82,7 @@ fn listeners(out: &mut Out<'_>) {
 
 	let mut ports = Vec::new();
 	let mut addresses = Vec::new();
+	let mut proxied = false;
 	for listener in listeners {
 		let serves = |name: &str| {
 			listener
@@ -129,13 +130,22 @@ fn listeners(out: &mut Out<'_>) {
 			}
 		}
 
-		if listener
+		proxied |= listener
 			.get("x_forwarded")
 			.and_then(Value::as_bool)
-			== Some(true)
-		{
-			out.note("global", format!("port {port}: behind a reverse proxy, as Synapse was"));
-		}
+			== Some(true);
+	}
+
+	// Synapse trusted the leftmost X-Forwarded-For, which a client writes;
+	// tuwunel's rightmost is the one the proxy appended.
+	if proxied {
+		out.note(
+			"global",
+			"x_forwarded: behind a reverse proxy, as Synapse was. ip_source makes logins' rate \
+			 limits and appservice ip_range_whitelist see the client's address; the proxy must \
+			 set X-Forwarded-For, or set ip_source to the header it does write",
+		);
+		out.set("global", "ip_source", "rightmost_x_forwarded_for");
 	}
 
 	if !ports.is_empty() {

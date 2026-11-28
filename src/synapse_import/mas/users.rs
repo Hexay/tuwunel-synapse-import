@@ -112,9 +112,9 @@ pub(super) async fn check_schemes(
 
 		if unset {
 			let setting = if scheme.algorithm == "bcrypt" {
-				"imported_bcrypt_pepper"
+				"authentication.imported_bcrypt_pepper"
 			} else {
-				"imported_argon2_secret"
+				"authentication.imported_argon2_secret"
 			};
 
 			problem(format!(

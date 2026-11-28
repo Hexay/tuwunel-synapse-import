@@ -147,3 +147,92 @@ fn registration_email_and_logins() {
 	assert!(text.contains("retention: tuwunel never purges"), "{text}");
 	assert!(text.contains("not translated: enable_metrics"), "{text}");
 }
+
+#[test]
+fn jinja_mappings_translate_when_they_read_one_claim() {
+	let (text, table) = translated(
+		"oidc_providers:\n  - idp_id: github\n    idp_brand: github\n    issuer: https://gh/\n    \
+		 user_mapping_provider:\n      config:\n        subject_template: '{{ user.id }}'\n        \
+		 localpart_template: '{{ user.login | lower }}'\n        display_name_template: '{{ \
+		 user.name }}'\n  - idp_id: corp\n    issuer: https://corp/\n    user_mapping_provider:\n      \
+		 config:\n        subject_template: 'corp-{{ user.sub }}'\n        localpart_template: '{{ \
+		 user.email.split(\"@\")[0] }}'\n        confirm_localpart: true\n  - idp_id: custom\n    \
+		 issuer: https://custom/\n    user_mapping_provider:\n      module: my.Mapper\n\
+		 templates:\n  custom_template_directory: /t\nsso:\n  client_whitelist: [https://x/]\n",
+	);
+	let providers = table["global"]["identity_provider"]
+		.as_array()
+		.expect("three providers");
+	assert_eq!(providers[0]["subject_claim"].as_str(), Some("id"));
+	assert_eq!(
+		providers[0]["userid_claims"]
+			.as_array()
+			.map(Vec::len),
+		Some(1)
+	);
+	assert!(providers[1].get("subject_claim").is_none());
+	assert!(providers[1].get("userid_claims").is_none());
+	assert!(text.contains("# REFUSED subject_template \"corp-{{ user.sub }}\""), "{text}");
+	assert!(text.contains("localpart_template \"{{ user.email"), "{text}");
+	assert!(text.contains("confirm_localpart true has no equivalent"), "{text}");
+	assert!(
+		text.contains("display_name_template \"{{ user.name }}\" not translated"),
+		"{text}"
+	);
+	assert!(text.contains("# REFUSED user_mapping_provider module my.Mapper"), "{text}");
+	assert!(text.contains("custom_template_directory /t"), "{text}");
+	assert!(text.contains("sso.client_whitelist"), "{text}");
+	assert!(!text.contains("not translated: templates"), "{text}");
+}
+
+#[test]
+fn synapses_s3_provider_becomes_the_synapse_media_provider() {
+	let (text, table) = translated(
+		"media_storage_providers:\n  - module: s3_storage_provider.S3StorageProviderBackend\n    \
+		 store_local: true\n    config:\n      bucket: media\n      endpoint_url: \
+		 http://s3:9000\n      access_key_id: k\n      secret_access_key: s\n      prefix: \
+		 synapse/\n  - module: other.Provider\n",
+	);
+	let s3 = &table["global"]["storage_provider"]["synapse_media"]["s3"];
+	assert_eq!(s3["bucket"].as_str(), Some("media"));
+	assert_eq!(s3["endpoint"].as_str(), Some("http://s3:9000"));
+	assert_eq!(s3["key"].as_str(), Some("k"));
+	assert_eq!(s3["secret"].as_str(), Some("s"));
+	assert_eq!(s3["base_path"].as_str(), Some("synapse"));
+	assert_eq!(s3["use_https"].as_bool(), Some(false));
+	assert!(
+		table["global"]
+			.get("media_storage_providers")
+			.is_none()
+	);
+	assert!(text.contains("other.Provider not translated"), "{text}");
+}
+
+#[test]
+fn login_limits_map_and_the_others_are_noted() {
+	let (text, table) = translated(
+		"rc_login:\n  address: {per_second: 0.5, burst_count: 7}\n  failed_attempts: \
+		 {per_second: 2, burst_count: 4}\nrc_message: {per_second: 1}\nrc_joins: {}\n",
+	);
+	let login = &table["global"]["rate_limiting"]["login"];
+	assert_eq!(login["address"]["per_second"].as_float(), Some(0.5));
+	assert_eq!(login["address"]["burst_count"].as_integer(), Some(7));
+	assert_eq!(login["failed"]["per_second"].as_float(), Some(2.0));
+	assert!(login.get("account").is_none());
+	assert!(text.contains("rc_message, rc_joins: tuwunel has no such limits"), "{text}");
+}
+
+#[test]
+fn appservices_are_noted_and_x_forwarded_sets_the_ip_source() {
+	let (text, table) = translated(
+		"app_service_config_files: [/data/bridge.yaml]\nlisteners:\n  - port: 8008\n    \
+		 bind_addresses: ['::1']\n    x_forwarded: true\n    resources: [{names: [client]}]\n",
+	);
+	assert!(text.contains("app_service_config_files (/data/bridge.yaml): the import carries"));
+	assert!(table["global"].get("appservice").is_none());
+	assert_eq!(global(&table, "ip_source").as_str(), Some("rightmost_x_forwarded_for"));
+
+	let (_, table) =
+		translated("listeners:\n  - port: 8008\n    resources: [{names: [client]}]\n");
+	assert!(table["global"].get("ip_source").is_none());
+}

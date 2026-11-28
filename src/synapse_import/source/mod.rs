@@ -5,6 +5,8 @@
 //! placeholders; where the two differ, [`Source::dialect`] picks the variant.
 //! Rows come back as [`Row`], whichever database they came from.
 
+mod binding;
+mod client_cert;
 mod conninfo;
 mod locate;
 mod postgres;

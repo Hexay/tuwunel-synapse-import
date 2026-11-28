@@ -1,9 +1,13 @@
 //! `--translate-synapse-config`: a tuwunel config from Synapse's, with a
 //! comment for each setting that maps only in part or not at all. Settings
-//! the import itself reads (media, keys, appservices) need nothing here.
+//! the import itself reads (media, keys) need nothing here; appservices get a
+//! note, since the import carries them.
 
 mod accounts;
+mod limits;
+mod media;
 mod network;
+mod sso;
 #[cfg(test)]
 mod tests;
 
@@ -17,7 +21,6 @@ use serde_yaml::{Mapping, Value};
 /// Top-level keys the import reads itself, or that only matter to Synapse's
 /// own process; left out of the "not translated" list.
 const NOTHING_TO_DO: &[&str] = &[
-	"app_service_config_files",
 	"database",
 	"databases",
 	"experimental_features",
@@ -37,6 +40,8 @@ pub(super) fn translate(keys: &Mapping, warnings: &[String]) -> String {
 	let mut out = Out::new(keys);
 	network::translate(&mut out);
 	accounts::translate(&mut out);
+	limits::translate(&mut out);
+	media::translate(&mut out);
 	out.render(warnings)
 }
 

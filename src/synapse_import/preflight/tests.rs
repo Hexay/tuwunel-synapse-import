@@ -142,7 +142,10 @@ fn peppers_must_match_without_mas() {
 
 	for (ours, synapse) in [(None, Some("p")), (Some("p"), None), (Some("p"), Some("q"))] {
 		let problem = auth_problem(false, false, ours, synapse).expect("refused");
-		assert!(problem.starts_with("imported_bcrypt_pepper must be set"), "{problem}");
+		assert!(
+			problem.starts_with("authentication.imported_bcrypt_pepper must be set"),
+			"{problem}"
+		);
 	}
 }
 

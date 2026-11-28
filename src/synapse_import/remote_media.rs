@@ -11,7 +11,7 @@ use tuwunel_service::Services;
 
 use super::{
 	Report, failpoint,
-	media::{Copied, File, content_path, store},
+	media::{Copied, File, content_path, locate, store},
 	presync,
 	source::Source,
 };
@@ -84,16 +84,17 @@ async fn import_media(
 	};
 
 	let path = content_path(&media_store.join("remote_content").join(origin), filesystem_id)?;
-	let exists = tokio::fs::try_exists(&path)
+	let held = locate(services, media_store, &path)
 		.await
 		.map_err(|e| err!("cannot read its file: {e}"))?;
 
-	if !exists {
+	if held.is_none() {
 		return Ok(false);
 	}
 
 	let mxc = Mxc { server_name, media_id };
 	let file = File {
+		media_store,
 		path,
 		content_type: row.get(2),
 		filename: row.get(3),

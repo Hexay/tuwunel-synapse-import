@@ -3,13 +3,14 @@
 //! demand. Remote media is in `remote_media`. Quarantined files are skipped:
 //! tuwunel can't block a file, so serving it would undo the quarantine.
 
+mod copied;
 mod flags;
+mod held;
 
 use std::{
 	collections::HashSet,
 	path::{Path, PathBuf},
 	pin::pin,
-	time::{Duration, Instant},
 };
 
 use futures::TryStreamExt;
@@ -17,8 +18,12 @@ use ruma::{Mxc, UserId};
 use tuwunel_core::{
 	Err, Error, Result, err, utils::content_disposition::make_content_disposition,
 };
-use tuwunel_service::{Services, media::file_parts};
+use tuwunel_service::Services;
 
+pub(super) use self::{
+	copied::Copied,
+	held::{Held, SYNAPSE_MEDIA, locate},
+};
 use super::{
 	Report, failpoint, presync,
 	source::{Source, user_id},
@@ -98,6 +103,7 @@ async fn import_media(
 		.transpose()?;
 
 	let file = File {
+		media_store,
 		path: local_content_path(media_store, media_id)?,
 		content_type: row.get(1),
 		filename: row.get(2),
@@ -106,90 +112,19 @@ async fn import_media(
 	store(services, &mxc, user_id.as_deref(), &file, copied).await
 }
 
-/// The media bytes the import copies, and in a dry run how fast a sample of
-/// them read: the dry run doesn't copy, so its own duration leaves the copy
-/// out of the downtime it measures.
-#[derive(Debug, Default)]
-pub(super) struct Copied {
-	dry_run: bool,
-	bytes: u64,
-	sampled: u64,
-	spent: Duration,
-}
-
-/// Read in full per dry run, for the throughput estimate.
-const SAMPLE_BYTES: u64 = 256 * 1024 * 1024;
-
-impl Copied {
-	/// Carries on from the media phase before, if any.
-	pub(super) fn start(report: &mut Report, dry_run: bool) -> Self {
-		Self {
-			dry_run,
-			..std::mem::take(&mut report.media_copied)
-		}
-	}
-
-	pub(super) fn dry_run(&self) -> bool { self.dry_run }
-
-	pub(super) fn finish(self, report: &mut Report) {
-		report.media_bytes = self.bytes;
-		report.media_copy_estimate_secs = self.estimate().filter(|_| self.dry_run);
-
-		report.media_copied = self;
-	}
-
-	fn estimate(&self) -> Option<u64> {
-		let per_byte = self.spent.as_secs_f64() / u64_f64(self.sampled.max(1));
-		(self.sampled > 0).then(|| f64_secs(per_byte * u64_f64(self.bytes)))
-	}
-
-	async fn check(&mut self, path: &Path) -> Result {
-		let length = tokio::fs::metadata(path).await?.len();
-		if self.sampled < SAMPLE_BYTES {
-			let started = Instant::now();
-			let mut parts = pin!(file_parts(path.to_owned()));
-			while self.sampled < SAMPLE_BYTES
-				&& let Some(part) = parts.try_next().await?
-			{
-				self.sampled = self.sampled.saturating_add(len(&part));
-			}
-			self.spent = self.spent.saturating_add(started.elapsed());
-		} else {
-			tokio::fs::File::open(path).await.map(drop)?;
-		}
-
-		self.bytes = self.bytes.saturating_add(length);
-		Ok(())
-	}
-}
-
-fn len(bytes: &[u8]) -> u64 { u64::try_from(bytes.len()).unwrap_or(u64::MAX) }
-
-#[expect(
-	clippy::cast_precision_loss,
-	clippy::as_conversions,
-	reason = "an estimate"
-)]
-fn u64_f64(n: u64) -> f64 { n as f64 }
-
-#[expect(
-	clippy::cast_possible_truncation,
-	clippy::cast_sign_loss,
-	clippy::as_conversions,
-	reason = "an estimate"
-)]
-fn f64_secs(secs: f64) -> u64 { secs.ceil() as u64 }
-
-/// A file in Synapse's media store and what it was served as.
+/// A file in Synapse's media store (`media_store`, the root `path` is under)
+/// and what it was served as.
 pub(super) struct File<'a> {
+	pub(super) media_store: &'a Path,
 	pub(super) path: PathBuf,
 	pub(super) content_type: Option<&'a str>,
 	pub(super) filename: Option<&'a str>,
 }
 
-/// Stores `file` as `mxc`. In a dry run, only checks the file can be read
-/// (see [`Copied`]): the media store may be remote, and a rehearsal mustn't
-/// fill it.
+/// Stores `file` as `mxc`, from the media store or else Synapse's storage
+/// provider (see `media/held.rs`). In a dry run, only checks the file can be
+/// read (see [`Copied`]): the media store may be remote, and a rehearsal
+/// mustn't fill it.
 pub(super) async fn store(
 	services: &Services,
 	mxc: &Mxc<'_>,
@@ -199,32 +134,61 @@ pub(super) async fn store(
 ) -> Result {
 	let cannot_read = |e: Error| err!("cannot read its file: {e}");
 
-	if copied.dry_run {
-		return copied
-			.check(&file.path)
-			.await
-			.map_err(cannot_read);
-	}
-
-	let length = tokio::fs::metadata(&file.path)
+	let held = locate(services, file.media_store, &file.path)
 		.await
-		.map_err(|e| cannot_read(e.into()))?
-		.len();
+		.map_err(cannot_read)?;
+
+	let Some(held) = held else {
+		return Err!("cannot read its file: not in media_store_path{}", provider_hint(services));
+	};
+
+	if copied.dry_run {
+		return match held {
+			| Held::Local { .. } => copied
+				.check(&file.path)
+				.await
+				.map_err(cannot_read),
+			| Held::Provider { length, .. } => {
+				copied.bytes = copied.bytes.saturating_add(length);
+				Ok(())
+			},
+		};
+	}
 
 	// A pre-sync's or an interrupted run's copy; a shorter one was cut off mid-write.
 	let stored = services.media.media_entry(mxc).await;
-	if stored.is_some_and(|entry| entry.media_length == Some(length)) {
+	if stored.is_some_and(|entry| entry.media_length == Some(held.length())) {
 		return Ok(());
 	}
 
 	let content_disposition = make_content_disposition(None, file.content_type, file.filename);
-	let length = services
-		.media
-		.create_from_file(mxc, user_id, Some(&content_disposition), file.content_type, &file.path)
-		.await?;
+	let disposition = Some(&content_disposition);
+	let length = match &held {
+		| Held::Local { .. } =>
+			services
+				.media
+				.create_from_file(mxc, user_id, disposition, file.content_type, &file.path)
+				.await?,
+		| Held::Provider { key, length } => {
+			let provider = held::provider(services).expect("located through it");
+			let bytes = provider.get(key).await.map_err(cannot_read)?;
+			services
+				.media
+				.create(mxc, user_id, disposition, file.content_type, &bytes)
+				.await?;
+			*length
+		},
+	};
 
 	copied.bytes = copied.bytes.saturating_add(length);
 	Ok(())
+}
+
+fn provider_hint(services: &Services) -> &'static str {
+	match held::provider(services) {
+		| Some(_) => " nor in the synapse_media storage provider",
+		| None => "",
+	}
 }
 
 pub(super) fn local_content_path(media_store: &Path, media_id: &str) -> Result<PathBuf> {

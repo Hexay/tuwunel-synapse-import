@@ -3,8 +3,9 @@
 //!
 //! One-time keys claimed on tuwunel are deleted from Synapse, so it can't hand
 //! them out a second time, and fallback keys used on tuwunel are marked used.
-//! The rest (refreshed sessions, new devices and accounts) has no way back and
-//! is listed for the operator. Read-only on both sides; see
+//! A session refreshed on tuwunel gets its current access token written back.
+//! The rest (new devices and accounts) has no way back and is listed for the
+//! operator. Read-only on both sides; see
 //! docs/deploying/rolling-back-to-synapse.md.
 
 mod keys;
@@ -23,9 +24,19 @@ use super::{Import, mas::Mas, private_file::write_private, source::Source};
 
 #[derive(Debug, Default, Serialize)]
 pub struct Rollback {
-	/// Sessions whose Synapse refresh token tuwunel has rotated: on Synapse the
-	/// client holds a token Synapse never issued, so it is logged out.
+	/// Sessions whose Synapse refresh token tuwunel has rotated. The SQL gives
+	/// Synapse tuwunel's current access token for each (`tokens_carried_back`
+	/// of them), which works until it expires; the client's refresh token then
+	/// fails, since Synapse accepts only refresh tokens of its own `syr_` shape,
+	/// and it is logged out.
 	pub refreshed_sessions: Vec<Session>,
+
+	/// How many of `refreshed_sessions` the SQL writes an access token for.
+	pub tokens_carried_back: usize,
+
+	/// Kept out of the JSON: the tokens themselves, in the SQL only.
+	#[serde(skip)]
+	pub carried_tokens: Vec<CarriedToken>,
 
 	/// Synapse sessions tuwunel no longer has (logged out, deleted): they come
 	/// back on Synapse.
@@ -53,6 +64,13 @@ pub struct Session {
 	pub device_id: OwnedDeviceId,
 }
 
+#[derive(Debug)]
+pub struct CarriedToken {
+	pub session: Session,
+	pub token: String,
+	pub valid_until_ms: Option<u64>,
+}
+
 #[derive(Debug, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Key {
 	pub user_id: OwnedUserId,
@@ -68,6 +86,7 @@ pub async fn rollback(services: &Services, import: &Import) -> Result<Rollback> 
 	let mut rollback = Rollback::default();
 
 	sessions::compare(services, &source, mas.as_ref(), &mut rollback).await?;
+	rollback.tokens_carried_back = rollback.carried_tokens.len();
 	keys::compare(services, &source, &mut rollback).await?;
 	rollback.signing_key = signing_key::compare(services, import).await?;
 	if let Some(change) = &rollback.signing_key {
@@ -130,9 +149,39 @@ impl Rollback {
 			}
 		}
 
+		for carried in &self.carried_tokens {
+			_ = match token_statements(carried) {
+				| Some(statements) => writeln!(sql, "{statements}"),
+				| None => writeln!(
+					sql,
+					"-- left out: the session of {} whose IDs hold a backslash",
+					carried.session.user_id
+				),
+			};
+		}
+
 		sql.push_str("COMMIT;\n");
 		sql
 	}
+}
+
+/// The device's old Synapse tokens go (the client holds none of them now),
+/// and tuwunel's current access token takes their place; the id follows
+/// Synapse's own, the next above the highest.
+fn token_statements(carried: &CarriedToken) -> Option<String> {
+	let user = quote(carried.session.user_id.as_str())?;
+	let device = quote(carried.session.device_id.as_str())?;
+	let token = quote(&carried.token)?;
+	let until = carried
+		.valid_until_ms
+		.map_or_else(|| "NULL".to_owned(), |ms| ms.to_string());
+	let session = format!("user_id = {user} AND device_id = {device}");
+
+	Some(format!(
+		"DELETE FROM refresh_tokens WHERE {session};\nDELETE FROM access_tokens WHERE \
+		 {session};\nINSERT INTO access_tokens (id, user_id, device_id, token, valid_until_ms) \
+		 SELECT coalesce(max(id), 0) + 1, {user}, {device}, {token}, {until} FROM access_tokens;"
+	))
 }
 
 fn key_condition(key: &Key) -> Option<String> {
@@ -156,7 +205,7 @@ fn quote(value: &str) -> Option<String> {
 mod tests {
 	use ruma::{owned_device_id, owned_user_id};
 
-	use super::{Key, Rollback, quote};
+	use super::{CarriedToken, Key, Rollback, Session, quote};
 
 	#[test]
 	fn quotes_are_doubled_and_backslashes_refused() {
@@ -203,5 +252,40 @@ mod tests {
 		));
 		assert!(sql.contains("UPDATE e2e_fallback_keys_json SET used = TRUE"));
 		assert!(sql.contains("\nBEGIN;\n") && sql.ends_with("COMMIT;\n"));
+	}
+
+	#[test]
+	fn a_refreshed_session_gets_tuwunels_access_token_and_no_old_ones() {
+		let carried = |device_id, valid_until_ms| CarriedToken {
+			session: Session {
+				user_id: owned_user_id!("@a:example.com"),
+				device_id,
+			},
+			token: "tuwunel-token".to_owned(),
+			valid_until_ms,
+		};
+
+		let rollback = Rollback {
+			carried_tokens: vec![
+				carried(owned_device_id!("DEV"), Some(1_700_000_000_000)),
+				carried(owned_device_id!("NOEXP"), None),
+				carried(owned_device_id!("x\\'"), None),
+			],
+			..Rollback::default()
+		};
+
+		let sql = rollback.sql();
+		let session = "user_id = '@a:example.com' AND device_id = 'DEV'";
+		assert!(sql.contains(&format!("DELETE FROM refresh_tokens WHERE {session};")), "{sql}");
+		assert!(sql.contains(&format!("DELETE FROM access_tokens WHERE {session};")), "{sql}");
+		assert!(
+			sql.contains("'DEV', 'tuwunel-token', 1700000000000 FROM access_tokens;"),
+			"{sql}"
+		);
+		assert!(sql.contains("'NOEXP', 'tuwunel-token', NULL FROM access_tokens;"), "{sql}");
+		assert!(sql.contains("-- left out: the session of @a:example.com"), "{sql}");
+
+		let json = serde_json::to_string(&rollback).expect("serializes");
+		assert!(!json.contains("tuwunel-token"), "{json}");
 	}
 }

@@ -1,6 +1,7 @@
 //! A libpq connection string or URL, split into what tokio-postgres reads and
 //! the TLS settings it doesn't: libpq's `sslmode` values `verify-ca` and
-//! `verify-full`, and `sslrootcert`.
+//! `verify-full`, `sslrootcert`, and the client certificate's `sslcert` and
+//! `sslkey`. tokio-postgres reads `channel_binding` itself.
 
 use std::path::PathBuf;
 
@@ -23,6 +24,20 @@ pub(super) enum Verify {
 	Full(Roots),
 }
 
+/// What the TLS layer needs beside the tokio-postgres config.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Tls {
+	pub(super) verify: Verify,
+	pub(super) client: Option<ClientCert>,
+}
+
+/// libpq's `sslcert` and `sslkey`, offered when the server asks for one.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct ClientCert {
+	pub(super) cert: PathBuf,
+	pub(super) key: PathBuf,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Roots {
 	/// The platform's store: no `sslrootcert`, or `sslrootcert=system`.
@@ -30,7 +45,7 @@ pub(super) enum Roots {
 	File(PathBuf),
 }
 
-pub(super) fn parse(conninfo: &str) -> Result<(Config, Verify)> {
+pub(super) fn parse(conninfo: &str) -> Result<(Config, Tls)> {
 	let is_url = conninfo.starts_with("postgres://") || conninfo.starts_with("postgresql://");
 	let mut pairs = match is_url {
 		| true => url_pairs(conninfo)?,
@@ -44,11 +59,18 @@ pub(super) fn parse(conninfo: &str) -> Result<(Config, Verify)> {
 		Some(value)
 	};
 
-	for key in ["sslcert", "sslkey", "sslpassword", "sslcrl", "sslcrldir"] {
+	for key in ["sslpassword", "sslcrl", "sslcrldir"] {
 		if take(&mut pairs, key).is_some() {
-			return Err!("the connection string:{key} is not supported (no client certificates)");
+			return Err!("the connection string:{key} is not supported");
 		}
 	}
+
+	let client = match (take(&mut pairs, "sslcert"), take(&mut pairs, "sslkey")) {
+		| (Some(cert), Some(key)) => Some(ClientCert { cert: cert.into(), key: key.into() }),
+		| (None, None) => None,
+		// libpq falls back to ~/.postgresql/postgresql.{crt,key}; naming both is clearer.
+		| _ => return Err!("the connection string:sslcert and sslkey must be given together"),
+	};
 
 	let roots = take(&mut pairs, "sslrootcert").map(|root| match root.as_str() {
 		| "system" => Roots::System,
@@ -79,10 +101,10 @@ pub(super) fn parse(conninfo: &str) -> Result<(Config, Verify)> {
 
 	if unix_sockets_only(&config) {
 		config.ssl_mode(SslMode::Disable);
-		return Ok((config, Verify::Nothing));
+		return Ok((config, Tls { verify: Verify::Nothing, client: None }));
 	}
 
-	Ok((config, verify))
+	Ok((config, Tls { verify, client }))
 }
 
 /// libpq ignores `sslmode` on Unix sockets; tokio-postgres would still send
@@ -167,7 +189,7 @@ mod tests {
 
 	use tokio_postgres::config::SslMode;
 
-	use super::{Roots, Verify, parse};
+	use super::{ClientCert, Roots, Verify, parse};
 
 	#[test]
 	fn libpq_modes_map_to_verification() {
@@ -191,7 +213,7 @@ mod tests {
 		for (conninfo, mode, verify) in cases {
 			let (config, found) = parse(conninfo).expect(conninfo);
 			assert_eq!(config.get_ssl_mode(), mode, "{conninfo}");
-			assert_eq!(found, verify, "{conninfo}");
+			assert_eq!(found.verify, verify, "{conninfo}");
 		}
 	}
 
@@ -202,6 +224,7 @@ mod tests {
 			 sslrootcert=/ca.pem&application_name=import",
 		)
 		.expect("a URL");
+		let verify = verify.verify;
 
 		assert_eq!(config.get_user(), Some("synapse"));
 		assert_eq!(config.get_password(), Some(b"p@ss".as_slice()));
@@ -226,9 +249,9 @@ mod tests {
 			"host=/run-postgres sslmode=verify-full",
 			"postgresql://synapse@%2Frun-postgres/synapse",
 		] {
-			let (config, verify) = parse(conninfo).expect(conninfo);
+			let (config, tls) = parse(conninfo).expect(conninfo);
 			assert_eq!(config.get_ssl_mode(), SslMode::Disable, "{conninfo}");
-			assert_eq!(verify, Verify::Nothing, "{conninfo}");
+			assert_eq!(tls.verify, Verify::Nothing, "{conninfo}");
 		}
 
 		let (config, _) = parse("host=/run-postgres,db").expect("mixed hosts");
@@ -236,10 +259,27 @@ mod tests {
 	}
 
 	#[test]
+	fn client_certificates_and_channel_binding() {
+		let (config, tls) = parse(
+			"host=db sslmode=verify-full sslrootcert=/ca.pem sslcert=/c.pem sslkey=/c.key \
+			 channel_binding=require",
+		)
+		.expect("parsed");
+		let client = ClientCert {
+			cert: "/c.pem".into(),
+			key: "/c.key".into(),
+		};
+		assert_eq!(tls.client, Some(client));
+		assert_eq!(config.get_channel_binding(), tokio_postgres::config::ChannelBinding::Require);
+	}
+
+	#[test]
 	fn unsupported_settings_are_refused() {
 		for conninfo in [
 			"host=db sslmode=verify-everything",
 			"host=db sslcert=/c.pem",
+			"host=db sslkey=/c.key",
+			"host=db sslcert=/c.pem sslkey=/c.key sslpassword=x",
 			"host=db password='open",
 		] {
 			parse(conninfo).unwrap_err();

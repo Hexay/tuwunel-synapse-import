@@ -1,6 +1,9 @@
 //! Sessions and accounts: what tuwunel refreshed, removed or created.
 
-use std::collections::{BTreeSet, HashSet};
+use std::{
+	collections::{BTreeSet, HashSet},
+	time::{SystemTime, UNIX_EPOCH},
+};
 
 use futures::StreamExt;
 use ruma::{OwnedDeviceId, OwnedUserId};
@@ -14,8 +17,13 @@ use super::{
 		sessions::{Tokens, latest_tokens},
 		source::{Source, user_id},
 	},
-	Rollback, Session,
+	CarriedToken, Rollback, Session,
 };
+
+fn millis_since_epoch(at: SystemTime) -> Option<u64> {
+	let millis = at.duration_since(UNIX_EPOCH).ok()?.as_millis();
+	u64::try_from(millis).ok()
+}
 
 pub(super) async fn compare(
 	services: &Services,
@@ -53,11 +61,34 @@ pub(super) async fn compare(
 			RefreshToken::Current { user_id: ref user, device_id: ref device, .. }
 				if *user == user_id && *device == device_id
 		);
-		if !current {
-			rollback
-				.refreshed_sessions
-				.push(Session { user_id, device_id });
+		if current {
+			continue;
 		}
+
+		// With MAS, Synapse holds no tokens to write back.
+		let carried = match mas {
+			| Some(_) => None,
+			| None =>
+				services
+					.users
+					.current_access_token(&user_id, &device_id)
+					.await,
+		};
+
+		if let Some((token, expires_at)) = carried {
+			rollback.carried_tokens.push(CarriedToken {
+				session: Session {
+					user_id: user_id.clone(),
+					device_id: device_id.clone(),
+				},
+				token,
+				valid_until_ms: expires_at.and_then(millis_since_epoch),
+			});
+		}
+
+		rollback
+			.refreshed_sessions
+			.push(Session { user_id, device_id });
 	}
 
 	for (user_id, device_id) in &synapse_devices {
@@ -78,6 +109,9 @@ pub(super) async fn compare(
 	new_sessions_and_users(services, &synapse_users, &synapse_devices, rollback).await;
 	rollback.refreshed_sessions.sort();
 	rollback.removed_sessions.sort();
+	rollback
+		.carried_tokens
+		.sort_by(|a, b| a.session.cmp(&b.session));
 	Ok(())
 }
 
