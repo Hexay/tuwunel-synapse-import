@@ -107,11 +107,23 @@ fn listeners(out: &mut Out<'_>) {
 		}
 
 		ports.push(port);
-		for address in listener
+		let bound = listener
 			.get("bind_addresses")
 			.map(strings)
-			.unwrap_or_default()
-		{
+			.unwrap_or_default();
+
+		if bound.is_empty() {
+			out.note(
+				"global",
+				format!(
+					"port {port}: Synapse listened on every interface (no bind_addresses); \
+					 tuwunel listens on 127.0.0.1 and ::1 unless address is set, so in a \
+					 container set address = [\"0.0.0.0\"]"
+				),
+			);
+		}
+
+		for address in bound {
 			if !addresses.contains(&address) {
 				addresses.push(address);
 			}

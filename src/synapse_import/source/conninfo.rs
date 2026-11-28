@@ -4,7 +4,10 @@
 
 use std::path::PathBuf;
 
-use tokio_postgres::Config;
+use tokio_postgres::{
+	Config,
+	config::{Host, SslMode},
+};
 use tuwunel_core::{Err, Result, err};
 use url::Url;
 
@@ -70,11 +73,27 @@ pub(super) fn parse(conninfo: &str) -> Result<(Config, Verify)> {
 		| false => rebuild_keywords(&pairs),
 	};
 
-	let config = config
+	let mut config = config
 		.parse::<Config>()
 		.map_err(|e| err!("the connection string:cannot read the connection string: {e}"))?;
 
+	if unix_sockets_only(&config) {
+		config.ssl_mode(SslMode::Disable);
+		return Ok((config, Verify::Nothing));
+	}
+
 	Ok((config, verify))
+}
+
+/// libpq ignores `sslmode` on Unix sockets; tokio-postgres would still send
+/// an SSLRequest there under `prefer`, and a socket has no name for rustls to
+/// check (see `tls::MakeRustls::make_tls_connect`).
+fn unix_sockets_only(config: &Config) -> bool {
+	let hosts = config.get_hosts();
+	!hosts.is_empty()
+		&& hosts
+			.iter()
+			.all(|host| matches!(host, Host::Unix(_)))
 }
 
 fn url_pairs(conninfo: &str) -> Result<Vec<(String, String)>> {
@@ -198,6 +217,22 @@ mod tests {
 			parse("host = db password='it\\'s a secret' dbname=synapse").expect("parsed");
 		assert_eq!(config.get_password(), Some(b"it's a secret".as_slice()));
 		assert_eq!(config.get_dbname(), Some("synapse"));
+	}
+
+	#[test]
+	fn unix_sockets_never_offer_tls() {
+		for conninfo in [
+			"host=/run-postgres dbname=synapse",
+			"host=/run-postgres sslmode=verify-full",
+			"postgresql://synapse@%2Frun-postgres/synapse",
+		] {
+			let (config, verify) = parse(conninfo).expect(conninfo);
+			assert_eq!(config.get_ssl_mode(), SslMode::Disable, "{conninfo}");
+			assert_eq!(verify, Verify::Nothing, "{conninfo}");
+		}
+
+		let (config, _) = parse("host=/run-postgres,db").expect("mixed hosts");
+		assert_eq!(config.get_ssl_mode(), SslMode::Prefer);
 	}
 
 	#[test]

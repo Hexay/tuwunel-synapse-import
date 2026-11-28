@@ -28,8 +28,9 @@ This page is the runbook. The details live beside it:
   [Configuration](synapse-import-config.md#postgresql-tls).
 - A Tuwunel built with the `synapse_import` feature, which the published
   images leave out: `cargo build --release --features synapse_import`, or a
-  custom image (see [Docker](synapse-import-planning.md#docker)). Serve with
-  that same build afterwards.
+  custom image (see [Docker](synapse-import-planning.md#docker)). Only the
+  import needs the feature. Serve afterwards with any build of the same
+  version.
 - Access to Synapse's database files or server. On a hosted Synapse without
   it, this import can't run;
   [synapse-tuwunel-migration](https://github.com/underhax/synapse-tuwunel-migration)

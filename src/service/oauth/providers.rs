@@ -176,15 +176,19 @@ async fn configure(&self, mut provider: Provider) -> Result<Provider> {
 		provider.scope = ["openid".to_owned()].into();
 	}
 
-	let response = self
-		.discover(&provider)
-		.await
-		.and_then(|response| {
-			response.as_object().cloned().ok_or_else(|| {
-				err!(Request(NotJson("Expecting JSON object for discovery response")))
+	// discovery = false: the configured URLs, or ones derived from issuer_url, without a request.
+	let response = match provider.discovery {
+		| false => JsonObject::new(),
+		| true => self
+			.discover(&provider)
+			.await
+			.and_then(|response| {
+				response.as_object().cloned().ok_or_else(|| {
+					err!(Request(NotJson("Expecting JSON object for discovery response")))
+				})
 			})
-		})
-		.and_then(|response| check_issuer(response, &provider))?;
+			.and_then(|response| check_issuer(response, &provider))?,
+	};
 
 	if provider.authorization_url.is_none() {
 		response

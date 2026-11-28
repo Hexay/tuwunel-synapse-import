@@ -82,20 +82,20 @@ impl MakeTlsConnect<tokio_postgres::Socket> for MakeRustls {
 	type Stream = Stream;
 	type TlsConnect = Connect;
 
+	/// tokio-postgres calls this for every host, whatever the sslmode, with an
+	/// empty domain for a Unix socket: an unusable name fails only if TLS is
+	/// actually negotiated.
 	fn make_tls_connect(&mut self, domain: &str) -> io::Result<Connect> {
-		let name = ServerName::try_from(domain.to_owned())
-			.map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-
 		Ok(Connect {
 			connector: TlsConnector::from(self.0.clone()),
-			name,
+			name: ServerName::try_from(domain.to_owned()).ok(),
 		})
 	}
 }
 
 pub(super) struct Connect {
 	connector: TlsConnector,
-	name: ServerName<'static>,
+	name: Option<ServerName<'static>>,
 }
 
 impl TlsConnect<tokio_postgres::Socket> for Connect {
@@ -105,8 +105,12 @@ impl TlsConnect<tokio_postgres::Socket> for Connect {
 
 	fn connect(self, socket: tokio_postgres::Socket) -> Self::Future {
 		Box::pin(async move {
+			let name = self.name.ok_or_else(|| {
+				io::Error::new(io::ErrorKind::InvalidInput, "TLS needs a host name, not a socket")
+			})?;
+
 			self.connector
-				.connect(self.name, socket)
+				.connect(name, socket)
 				.await
 				.map(Stream)
 		})
