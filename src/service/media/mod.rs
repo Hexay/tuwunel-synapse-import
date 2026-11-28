@@ -1,4 +1,5 @@
 mod data;
+mod import;
 pub(super) mod migrations;
 mod preview;
 mod remote;
@@ -46,6 +47,7 @@ use self::video::{FAILURES, Failures, sweep_staging_dir};
 use self::{data::Data, preview::Agent, remote::Fetch, thumbnail::sequence};
 pub use self::{
 	data::Metadata,
+	import::{PART_BYTES, file_parts},
 	preview::UrlPreviewData,
 	thumbnail::{Animate, Dim},
 };

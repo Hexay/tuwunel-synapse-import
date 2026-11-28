@@ -2,9 +2,11 @@
 
 use std::pin::pin;
 
-use futures::TryStreamExt;
+use futures::{Stream, TryStreamExt};
+use md5::{Digest, Md5};
 use ruma::Mxc;
 use tuwunel_core::Result;
+use tuwunel_service::media::file_parts;
 
 use super::{super::media::local_content_path, Ctx};
 
@@ -72,10 +74,15 @@ pub(super) async fn verify(ctx: &mut Ctx<'_>) -> Result {
 		let sample = ctx.options.sample;
 		if sample == 0 || compared < sample {
 			compared = compared.saturating_add(1);
-			let synapse = tokio::fs::read(&path).await;
-			let tuwunel = services.media.get_stored(&mxc).await;
+			let synapse = digest(file_parts(path.clone())).await;
+			let mut stored = Hashed::default();
+			let tuwunel = services
+				.media
+				.read_stored(&mxc, |part| stored.update(part))
+				.await
+				.map(|()| stored.finish());
 			match (synapse, tuwunel) {
-				| (Ok(synapse), Ok(tuwunel)) if synapse == tuwunel.content => {},
+				| (Ok(synapse), Ok(tuwunel)) if synapse == tuwunel => {},
 				| (Err(e), _) => {
 					ctx.out
 						.excuse(DOMAIN, media_id, format!("can't read Synapse's file: {e}"));
@@ -93,4 +100,30 @@ pub(super) async fn verify(ctx: &mut Ctx<'_>) -> Result {
 	}
 
 	Ok(())
+}
+
+/// Length and MD5 of a file read in parts, so a large one is never held whole.
+#[derive(Default)]
+struct Hashed {
+	length: usize,
+	md5: Md5,
+}
+
+impl Hashed {
+	fn update(&mut self, part: &[u8]) {
+		self.length = self.length.saturating_add(part.len());
+		self.md5.update(part);
+	}
+
+	fn finish(self) -> (usize, Vec<u8>) { (self.length, self.md5.finalize().to_vec()) }
+}
+
+async fn digest<T: AsRef<[u8]>>(parts: impl Stream<Item = Result<T>>) -> Result<(usize, Vec<u8>)> {
+	let mut parts = pin!(parts);
+	let mut hashed = Hashed::default();
+	while let Some(part) = parts.try_next().await? {
+		hashed.update(part.as_ref());
+	}
+
+	Ok(hashed.finish())
 }

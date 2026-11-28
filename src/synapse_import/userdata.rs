@@ -6,19 +6,34 @@ use std::{collections::BTreeMap, pin::pin};
 use futures::TryStreamExt;
 use ruma::{OwnedRoomId, OwnedUserId, RoomId, UserId, api::client::filter::FilterDefinition};
 use serde_json::{Map, Value, json};
-use tuwunel_core::{Result, err};
+use tuwunel_core::{Result, err, info};
 use tuwunel_service::Services;
 
 use super::{
-	Report,
+	Report, failpoint, marker_present,
 	source::{Source, json, user_id},
+	stamp,
 };
 
 pub(super) async fn import(services: &Services, source: &Source, report: &mut Report) -> Result {
-	import_account_data(services, source, report).await?;
-	import_room_account_data(services, source, report).await?;
-	import_tags(services, source, report).await?;
-	import_filters(services, source, report).await
+	step(services, "account_data", import_account_data(services, source, report)).await?;
+	step(services, "room_account_data", import_room_account_data(services, source, report))
+		.await?;
+	step(services, "tags", import_tags(services, source, report)).await?;
+	step(services, "filters", import_filters(services, source, report)).await
+}
+
+/// Runs one table's copy unless a resumed run already finished it.
+async fn step(services: &Services, name: &str, run: impl Future<Output = Result>) -> Result {
+	let marker = format!("synapse_import_userdata:{name}");
+	if !marker_present(services, &marker) {
+		info!("Importing userdata: {name}");
+		run.await?;
+		stamp(services, &marker);
+		failpoint::reached(&format!("userdata_{name}"), 1).await;
+	}
+
+	Ok(())
 }
 
 /// Synapse marks deleted account data with `{}` content (MSC3391) and serves
