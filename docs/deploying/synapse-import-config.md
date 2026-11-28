@@ -51,7 +51,7 @@ imported into the database.
 | `federation.signing_key_path` | Synapse's `signing_key_path`, so other servers keep trusting this one. Make it readable only by Tuwunel's user |
 | `authentication.imported_bcrypt_pepper` | Synapse's `password_config.pepper`, if it had one. With MAS: the secret of MAS's `bcrypt` password scheme, if any |
 | `authentication.imported_argon2_secret` | With MAS only: the secret of MAS's `argon2id` password scheme, if it had one |
-| `[[global.identity_provider]]` | One per single sign-on provider users logged in with (Synapse's `oidc_providers`, or MAS's `upstream_oauth2.providers`), with the same `issuer_url`. Where Synapse's `user_mapping_provider` set `subject_claim` (GitHub's preset uses `id`), set the same `subject_claim` here, or those links are reported and not kept. A `subject_template` or a custom mapping module can't be matched |
+| `[[global.identity_provider]]` | One per single sign-on provider users logged in with (Synapse's `oidc_providers`, or MAS's `upstream_oauth2.providers`), with the same `issuer_url`. Where Synapse's `user_mapping_provider` set `subject_claim` (GitHub's preset uses `id`), set the same `subject_claim` here, or those links are reported and not kept. A `subject_template` or a custom mapping module can't be matched. The redirect (callback) URI changes: Synapse's was `<public_baseurl>/_synapse/client/oidc/callback`, Tuwunel's is `callback_url`, `https://<your matrix host>/_tuwunel/sso/callback/<client_id>`. Add it to the client's allowed redirect URIs at the IdP before the cutover, or sign-in fails at the IdP. MAS users: the IdP had MAS's callback (`/upstream/callback/<provider id>`), so it needs the new URI too |
 | `[global.ldap]` | If Synapse authenticated with `matrix-synapse-ldap3`: its users have no password in Synapse, and log in again through Tuwunel's LDAP, which finds their accounts by localpart |
 | `[global.smtp]` | If users bound email addresses or had email notifications: password reset by email needs it, and without it email pushers are left out and named in the report |
 | `well_known.client` and `oidc_native_auth = true` | With MAS: Tuwunel's own OAuth server takes over MAS's sessions and clients. See [OIDC Authorization](../authentication/oidc-server.md) |
@@ -101,7 +101,9 @@ without checking the server's certificate; `verify-ca` and `verify-full`
 check it against `sslrootcert` (a PEM file), or the system's roots when it is
 unset or `system`. Managed databases that require TLS (RDS and the like) work
 with `?sslmode=verify-full&sslrootcert=<their CA bundle>`. Client
-certificates and `channel_binding=require` aren't supported.
+certificates and `channel_binding=require` aren't supported. Over a Unix
+socket (`host=/run/postgresql`, or `%2Frun%2Fpostgresql` as a URL's host),
+`sslmode` is ignored, as in libpq.
 
 ## Refusals
 

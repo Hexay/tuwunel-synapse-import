@@ -28,8 +28,9 @@ This page is the runbook. The details live beside it:
   [Configuration](synapse-import-config.md#postgresql-tls).
 - A Tuwunel built with the `synapse_import` feature, which the published
   images leave out: `cargo build --release --features synapse_import`, or a
-  custom image (see [Docker](synapse-import-planning.md#docker)). Serve with
-  that same build afterwards.
+  custom image (see [Docker](synapse-import-planning.md#docker)). Only the
+  import needs the feature. Serve afterwards with any build of the same
+  version.
 - A new, empty Tuwunel database, and memory for the largest room: a 2.6 GB
   Synapse database peaked at 3.9 GB (see
   [measured times](synapse-import-planning.md#measured-times)).
