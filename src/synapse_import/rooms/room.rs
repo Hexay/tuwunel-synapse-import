@@ -25,6 +25,11 @@ use super::{
 	state::StateGroups,
 };
 
+/// Events appended between returns of freed memory to the system: room workers
+/// are plain threads, which tuwunel's runtime never trims, and the retained
+/// pages were half of the bulk fixture's peak RSS (migrator r4-perf.md).
+const TRIM_EVERY: usize = 5_000;
+
 pub(super) async fn import(
 	services: &Services,
 	source: &Source,
@@ -165,6 +170,10 @@ async fn append_timeline(
 
 		Report::count(&mut report.events);
 		Report::count(&mut appended);
+		if appended.is_multiple_of(TRIM_EVERY) {
+			_ = tuwunel_core::alloc::trim();
+		}
+
 		failpoint::reached("room_events", appended).await;
 	}
 

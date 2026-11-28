@@ -114,6 +114,16 @@ pub(super) async fn verify(ctx: &mut Ctx<'_>) -> Result {
 		};
 
 		synapse.insert(room_id.clone());
+		if ctx
+			.options
+			.rooms
+			.as_ref()
+			.is_some_and(|rooms| !rooms.contains(&room_id))
+		{
+			ctx.out.rooms_unchecked = ctx.out.rooms_unchecked.saturating_add(1);
+			continue;
+		}
+
 		let exists = services.metadata.exists(&room_id).await;
 		let version = match supported_version(row.get(1)) {
 			| Ok(version) => version,

@@ -11,11 +11,13 @@ use std::{
 
 use futures::TryStreamExt;
 use ruma::{Mxc, UserId};
-use tuwunel_core::{Err, Result, err, utils::content_disposition::make_content_disposition};
-use tuwunel_service::Services;
+use tuwunel_core::{
+	Err, Error, Result, err, utils::content_disposition::make_content_disposition,
+};
+use tuwunel_service::{Services, media::file_parts};
 
 use super::{
-	Report, presync,
+	Report, failpoint, presync,
 	source::{Source, user_id},
 };
 use crate::source::Row;
@@ -51,7 +53,10 @@ pub(super) async fn import(
 		}
 
 		match import_media(services, media_store, &mut copied, media_id, &row).await {
-			| Ok(()) => Report::count(&mut report.media),
+			| Ok(()) => {
+				Report::count(&mut report.media);
+				failpoint::reached("media", report.media).await;
+			},
 			| Err(e) => report.skip(format!("media {media_id}: {e}")),
 		}
 	}
@@ -135,13 +140,17 @@ impl Copied {
 		(self.sampled > 0).then(|| f64_secs(per_byte * u64_f64(self.bytes)))
 	}
 
-	async fn check(&mut self, path: &Path) -> std::io::Result<()> {
+	async fn check(&mut self, path: &Path) -> Result {
 		let length = tokio::fs::metadata(path).await?.len();
 		if self.sampled < SAMPLE_BYTES {
 			let started = Instant::now();
-			let read = tokio::fs::read(path).await?;
+			let mut parts = pin!(file_parts(path.to_owned()));
+			while self.sampled < SAMPLE_BYTES
+				&& let Some(part) = parts.try_next().await?
+			{
+				self.sampled = self.sampled.saturating_add(len(&part));
+			}
 			self.spent = self.spent.saturating_add(started.elapsed());
-			self.sampled = self.sampled.saturating_add(len(&read));
 		} else {
 			tokio::fs::File::open(path).await.map(drop)?;
 		}
@@ -185,7 +194,7 @@ pub(super) async fn store(
 	file: &File<'_>,
 	copied: &mut Copied,
 ) -> Result {
-	let cannot_read = |e: std::io::Error| err!("cannot read its file: {e}");
+	let cannot_read = |e: Error| err!("cannot read its file: {e}");
 
 	if copied.dry_run {
 		return copied
@@ -196,7 +205,7 @@ pub(super) async fn store(
 
 	let length = tokio::fs::metadata(&file.path)
 		.await
-		.map_err(cannot_read)?
+		.map_err(|e| cannot_read(e.into()))?
 		.len();
 
 	// A pre-sync's or an interrupted run's copy; a shorter one was cut off mid-write.
@@ -205,18 +214,13 @@ pub(super) async fn store(
 		return Ok(());
 	}
 
-	// Whole, as media::create takes the file as one slice.
-	let bytes = tokio::fs::read(&file.path)
-		.await
-		.map_err(cannot_read)?;
-
-	copied.bytes = copied.bytes.saturating_add(len(&bytes));
 	let content_disposition = make_content_disposition(None, file.content_type, file.filename);
-	services
+	let length = services
 		.media
-		.create(mxc, user_id, Some(&content_disposition), file.content_type, &bytes)
+		.create_from_file(mxc, user_id, Some(&content_disposition), file.content_type, &file.path)
 		.await?;
 
+	copied.bytes = copied.bytes.saturating_add(length);
 	Ok(())
 }
 

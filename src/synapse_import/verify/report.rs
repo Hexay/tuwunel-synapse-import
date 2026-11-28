@@ -54,6 +54,8 @@ pub struct Verification {
 	pub sample: usize,
 	pub seed: String,
 	pub rooms: u64,
+	/// Rooms a delta-scoped verification left alone: the delta didn't enter them.
+	pub rooms_unchecked: u64,
 	pub events_sampled: u64,
 	pub domains: BTreeMap<&'static str, Tally>,
 	pub signatures: Signatures,
@@ -204,9 +206,13 @@ impl Verification {
 			| n => format!("{n} events per room (seed {:?})", self.seed),
 		};
 
+		let scope = match self.rooms_unchecked {
+			| 0 => String::new(),
+			| n => format!(" ({n} rooms the delta didn't enter unchecked)"),
+		};
 		_ = writeln!(
 			out,
-			"Synapse import verification: {} rooms, deep checks on {sample}",
+			"Synapse import verification: {} rooms{scope}, deep checks on {sample}",
 			self.rooms
 		);
 		_ = writeln!(

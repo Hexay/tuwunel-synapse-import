@@ -33,6 +33,14 @@ token or event left by a shadow import shows as a mismatch):
 - aliases, account data, room tags, push rules, filters, read receipts, and
   local media (for a sample, byte for byte).
 
+With `--import-delta --import-verify --import-verify-delta`, the per-room
+checks (version, listing, timeline, state, members, extremities and the deep
+sample) cover only the rooms the delta imported into, listed in the report's
+`delta_room_ids`; the summary counts the rooms it left unchecked. A change
+the delta can't see in a room it didn't enter, such as history purged since
+the shadow, then goes unnoticed until a full verification, so run a full
+`--import-verify-only` on a copy afterwards.
+
 `--import-verify-sample N` sets the events per room checked in depth, and the
 media files compared byte for byte (default 32; 0 checks every one), and
 `--import-verify-seed` picks the sample, so a rerun checks the same events.

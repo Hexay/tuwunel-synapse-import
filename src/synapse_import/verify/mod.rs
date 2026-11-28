@@ -32,7 +32,7 @@ mod userdata;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use ruma::{OwnedDeviceId, OwnedUserId};
+use ruma::{OwnedDeviceId, OwnedRoomId, OwnedUserId};
 use tuwunel_core::{Result, info};
 use tuwunel_service::Services;
 
@@ -48,10 +48,21 @@ pub struct Options {
 
 	/// Picks the sample, so a rerun checks the same events.
 	pub seed: String,
+
+	/// Only these rooms get the per-room checks (a delta's rooms, see
+	/// `Report::delta_room_ids`); `None` checks every room. Every other domain
+	/// is always checked whole.
+	pub rooms: Option<BTreeSet<OwnedRoomId>>,
 }
 
 impl Default for Options {
-	fn default() -> Self { Self { sample: 32, seed: "tuwunel".to_owned() } }
+	fn default() -> Self {
+		Self {
+			sample: 32,
+			seed: "tuwunel".to_owned(),
+			rooms: None,
+		}
+	}
 }
 
 /// What every domain's check reads from and writes its findings to.

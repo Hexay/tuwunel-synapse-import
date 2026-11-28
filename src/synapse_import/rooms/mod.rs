@@ -89,6 +89,10 @@ pub(super) async fn import(
 			},
 		};
 
+		if window.is_some() {
+			report.delta_room_ids.push(room_id.to_string());
+		}
+
 		match room_version(row.get(1)) {
 			| Ok(version) => pending.push(Pending {
 				number: i.saturating_add(1),

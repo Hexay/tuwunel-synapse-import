@@ -24,15 +24,33 @@ Debug build, the 1.0 GB database after a shadow import and live changes
 | Small database (a few hundred events) | 8 s | 9 s | 5 to 6 s | 6 s |
 
 About 4.5 s of the 8 to 9 s delta is its own work; the rest is start-up,
-preflight and database shutdown, which any run pays. The delta was not
+preflight and database shutdown, which any run pays. With a release build
+on the 1.0 GB database the full import took 9 s, the delta with
+`--import-verify-delta` 5 s (0.3 s of it verifying the 3 rooms it entered),
+and a full `--import-verify-only` 3 s. The delta was not
 measured on the 2.6 GB database, on SQLite, or with MAS.
 
-Not measured: anything larger. A straight-line extrapolation from the two
-databases above (5.85 KB and 0.47 ms per added event) gives about 33 minutes
-for a 25 GB database and 2.8 hours for 125 GB. Treat these as upper
-estimates: real databases hold more non-event data per event than the test
-ones. Memory follows the largest room, not the database's size. Media copy
-time comes on top; see below.
+Later measurements (same machine, a quieter hour, release build with the
+allocator trimmed during big rooms; four room workers):
+
+| Synapse database | Events | Import | Peak memory | `--import-verify-only` |
+|---|---|---|---|---|
+| 1.0 GB | 34,035 | 5 to 6 s | 310 to 350 MiB | |
+| 2.6 GB (as above) | 303,047 | 102 s | 2.4 GB | |
+| 4.7 GB, one room of 20,000 members and 800,000 messages, 5,000 rooms | 987,047 | 279 to 370 s | 3.1 GB | 39 s, 1.6 GB |
+
+From 2.6 to 4.7 GB each added event cost 0.26 to 0.39 ms (0.36 ms from 1.0
+to 2.6 GB), so time grows about linearly in events. Bytes per event differ
+between the test databases (5.9 KB, then 3.2 KB per added event), so a
+database's size predicts its event count only loosely: count its events
+(`SELECT count(*) FROM events`) and allow about 0.4 ms each, roughly 30 to
+50 minutes for a 25 GB database and 2.3 to 4.2 hours for 125 GB. Memory
+follows the largest room, not the database's size. Media copy time comes on
+top; see below.
+
+Copying media reads and writes each file in 8 MiB parts, so a large upload
+doesn't add its size to the import's memory (a 1 GiB file: no measurable
+change in peak memory; before, about twice its size).
 
 ## Estimating from a rehearsal
 

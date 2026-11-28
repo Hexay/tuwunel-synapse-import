@@ -10,7 +10,7 @@ use tuwunel_core::{Err, Result, err};
 use tuwunel_service::Services;
 
 use super::{
-	Report,
+	Report, failpoint,
 	media::{Copied, File, content_path, store},
 	presync,
 	source::Source,
@@ -39,7 +39,10 @@ pub(super) async fn import(
 	while let Some(row) = rows.try_next().await? {
 		let (origin, media_id): (&str, &str) = (row.get(0), row.get(1));
 		match import_media(services, media_store, &mut copied, &row).await {
-			| Ok(true) => Report::count(&mut report.remote_media),
+			| Ok(true) => {
+				Report::count(&mut report.remote_media);
+				failpoint::reached("remote_media", report.remote_media).await;
+			},
 			| Ok(false) => Report::count(&mut missing),
 			| Err(e) => report.skip(format!("remote media mxc://{origin}/{media_id}: {e}")),
 		}

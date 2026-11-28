@@ -11,7 +11,7 @@ use std::{
 
 use tuwunel_core::{Err, Error, Result, err, warn};
 use tuwunel_service::Services;
-use tuwunel_synapse_import::{self as synapse_import, Import, verify};
+use tuwunel_synapse_import::{self as synapse_import, Import, Report, verify};
 
 use crate::{Args, Runtime, Server, async_run, async_start, async_stop};
 
@@ -80,6 +80,7 @@ pub fn exec_if_requested(server: &Arc<Server>, runtime: &Runtime, args: &Args) -
 	let options = verify::Options {
 		sample: args.import_verify_sample,
 		seed: args.import_verify_seed.clone(),
+		rooms: None,
 	};
 
 	// args.rs points a dry run at its own database; a leftover one is stale.
@@ -107,7 +108,10 @@ pub fn exec_if_requested(server: &Arc<Server>, runtime: &Runtime, args: &Args) -
 		};
 
 		let verified = match (&imported, verifying) {
-			| (Ok(_), true) => Some(verify::verify(&services, &import, &options).await),
+			| (Ok(report), true) => {
+				let options = scoped(&options, report.as_ref(), args.import_verify_delta);
+				Some(verify::verify(&services, &import, &options).await)
+			},
 			| _ => None,
 		};
 
@@ -167,6 +171,19 @@ pub fn refuse_unfinished(services: &Services, allowed: bool) -> Result {
 		},
 		| None => Ok(()),
 	}
+}
+
+/// The verification limited to the delta's rooms, with --import-verify-delta.
+fn scoped(options: &verify::Options, report: Option<&Report>, delta: bool) -> verify::Options {
+	let rooms = report.filter(|_| delta).map(|report| {
+		report
+			.delta_room_ids
+			.iter()
+			.filter_map(|room_id| room_id.as_str().try_into().ok())
+			.collect()
+	});
+
+	verify::Options { rooms, ..options.clone() }
 }
 
 fn remove_dry_run_database(path: &Path) -> Result {
