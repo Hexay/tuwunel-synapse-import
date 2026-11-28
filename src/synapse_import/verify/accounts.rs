@@ -105,6 +105,9 @@ async fn users(ctx: &mut Ctx<'_>) -> Result {
 		.collect()
 		.await;
 
+	// The registrations load in a service worker: a resumed import that skips its
+	// appservices phase can reach here first (an intermittent "users extra").
+	services.appservice.loaded().await;
 	let senders: HashSet<OwnedUserId> = services
 		.appservice
 		.read()
