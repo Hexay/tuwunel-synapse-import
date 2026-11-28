@@ -17,8 +17,9 @@ pub struct Report {
 	pub delta: bool,
 	/// Delta only: rooms imported before that it took new events into.
 	pub delta_rooms: usize,
-	/// Delta only: every room it imported into, new ones included; what
-	/// `--import-verify-scope delta` checks.
+	/// Delta only: every room it imported into, new ones included, and the
+	/// rooms whose out-of-band memberships it carried or ended; what
+	/// `--import-verify-delta` checks.
 	pub delta_room_ids: Vec<String>,
 	/// Delta only: devices, and other rows (named), Synapse deleted since the
 	/// shadow.
@@ -105,6 +106,15 @@ impl Report {
 
 	pub(super) fn count(counter: &mut usize) { *counter = counter.saturating_add(1); }
 
+	/// Delta only: lists a room whose out-of-band memberships the delta
+	/// changed, once (a linear scan: such rooms are few), for
+	/// `--import-verify-delta`.
+	pub(super) fn delta_room(&mut self, room_id: &str) {
+		if self.delta && !self.delta_room_ids.iter().any(|id| id == room_id) {
+			self.delta_room_ids.push(room_id.to_owned());
+		}
+	}
+
 	pub(super) fn log(&self) {
 		let mut counts = serde_json::to_value(self).expect("the report serializes");
 		counts
@@ -121,5 +131,23 @@ impl Report {
 				self.media_bytes
 			);
 		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::Report;
+
+	#[test]
+	fn delta_rooms_are_listed_once_and_only_by_a_delta() {
+		let mut report = Report::default();
+		report.delta_room("!a:x");
+		assert!(report.delta_room_ids.is_empty());
+
+		report.delta = true;
+		report.delta_room("!a:x");
+		report.delta_room("!a:x");
+		report.delta_room("!b:x");
+		assert_eq!(report.delta_room_ids, ["!a:x", "!b:x"]);
 	}
 }

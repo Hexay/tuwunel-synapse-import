@@ -50,6 +50,7 @@ pub(super) async fn import(services: &Services, source: &Source, report: &mut Re
 			.is_some()
 		{
 			Report::count(&mut report.out_of_band);
+			report.delta_room(row.get(0));
 		}
 	}
 
@@ -148,6 +149,7 @@ async fn end_stale(services: &Services, source: &Source, report: &mut Report) ->
 		report
 			.pruned
 			.push(format!("{user_id} invite or knock in {room_id}"));
+		report.delta_room(room_id.as_str());
 	}
 
 	Ok(())
