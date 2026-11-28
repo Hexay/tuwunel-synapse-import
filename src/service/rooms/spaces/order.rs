@@ -23,7 +23,10 @@ fn key<E: Event>(child: &E) -> (bool, Option<String>, u64, String) {
 }
 
 fn valid(order: &str) -> bool {
-	order.len() <= 50 && order.bytes().all(|byte| (0x20..=0x7e).contains(&byte))
+	order.len() <= 50
+		&& order
+			.bytes()
+			.all(|byte| (0x20..=0x7E).contains(&byte))
 }
 
 #[cfg(test)]
