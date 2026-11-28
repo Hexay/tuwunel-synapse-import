@@ -19,7 +19,7 @@ use super::{
 	},
 	Ctx, events,
 	keys::Keys,
-	state, timeline,
+	out_of_band, state, timeline,
 };
 
 /// One room being verified.
@@ -139,7 +139,7 @@ pub(super) async fn verify(ctx: &mut Ctx<'_>) -> Result {
 		};
 
 		if !exists {
-			if state::verify_out_of_band_only(ctx, &room_id).await? {
+			if out_of_band::verify_out_of_band_only(ctx, &room_id).await? {
 				ctx.out.matched("rooms");
 			} else {
 				ctx.out.missing("rooms", &room_id, "no such room");

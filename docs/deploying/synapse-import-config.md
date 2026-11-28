@@ -55,7 +55,7 @@ imported into the database.
 | `[global.ldap]` | If Synapse authenticated with `matrix-synapse-ldap3`: its users have no password in Synapse, and log in again through Tuwunel's LDAP, which finds their accounts by localpart |
 | `[global.smtp]` | If users bound email addresses or had email notifications: password reset by email needs it, and without it email pushers are left out and named in the report |
 | `well_known.client` and `oidc_native_auth = true` | With MAS: Tuwunel's own OAuth server takes over MAS's sessions and clients. See [OIDC Authorization](../authentication/oidc-server.md) |
-| `well_known.server` | If Synapse served `/.well-known/matrix/server` itself (`serve_server_wellknown`; the translation writes it). Without it other servers lose the delegation when their cached copy expires, a day or two after the cutover |
+| `well_known.server` | If Synapse served `/.well-known/matrix/server` itself (`serve_server_wellknown`; the translation writes Synapse's answer, the server name on port 443 unless it names a port). Without it other servers lose the delegation when their cached copy expires, a day or two after the cutover |
 
 Imported password hashes are re-hashed with Tuwunel's own scheme at each
 user's next login, after which the pepper and secret are no longer used.
@@ -79,6 +79,7 @@ Tuwunel has no equivalent for these; the import warns and goes on:
 | SAML, CAS and JWT logins | Move those users to OIDC, or have them set a password before the cutover |
 | `federation_domain_whitelist` | Tuwunel federates with every server unless told: use the translated allowlist |
 | `trusted_key_servers` other than matrix.org | Use the translated `trusted_servers` |
+| Serving as a key notary | Synapse answered `/_matrix/key/v2/query` for other servers' keys; Tuwunel serves only its own (`/_matrix/key/v2/server`). Servers that list this one in their `trusted_key_servers` need another notary before the cutover, or they can't fetch keys of servers that are offline |
 | TLS listeners | Terminate TLS in a reverse proxy |
 | `retention`, `media_retention` | Tuwunel never purges; room retention policies and account expiry (`account_validity`) are not applied |
 | `email.enable_notifs` | Notification email is sent only with `[global.smtp]`; imported notifications are never mailed |

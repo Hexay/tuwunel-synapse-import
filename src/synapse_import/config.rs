@@ -2,6 +2,7 @@
 
 mod audit;
 mod files;
+mod modes;
 mod translate;
 mod units;
 
@@ -48,6 +49,10 @@ pub(super) struct SynapseConfig {
 	/// Files and directory entries left out of the merge, and why.
 	#[serde(skip)]
 	pub(super) ignored: Vec<String>,
+
+	/// The files merged, in order.
+	#[serde(skip)]
+	read: Vec<PathBuf>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -120,6 +125,7 @@ impl SynapseConfig {
 
 		config.keys = Keys(merged.keys);
 		config.ignored = merged.ignored;
+		config.read = merged.read;
 		Ok(config)
 	}
 
@@ -129,6 +135,9 @@ impl SynapseConfig {
 		audit
 			.warnings
 			.extend(self.ignored.iter().cloned());
+		audit
+			.warnings
+			.extend(modes::warnings(&self.signing_key_path, &self.read));
 		audit
 	}
 

@@ -1,7 +1,10 @@
 use std::{env::temp_dir, fs, path::PathBuf};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD_NO_PAD};
-use ruma::signatures::Ed25519KeyPair;
+use ruma::{
+	OwnedServerSigningKeyId, api::federation::discovery::ServerSigningKeys,
+	signatures::Ed25519KeyPair,
+};
 use tuwunel_core::{Error, Result, config::Figment, utils::random_string};
 
 use super::{init, parse_synapse_key, read_synapse_extra_keys, read_synapse_key_file};
@@ -116,15 +119,15 @@ async fn configured_key_becomes_the_server_identity() -> Result {
 	assert_eq!(server_keys.active_key_id().as_str(), "ed25519:a_Rfc1");
 	assert_eq!(STANDARD_NO_PAD.encode(server_keys.keypair().public_key()), PUBLIC);
 
-	init(db, Some(&file.0)).expect("the same key is accepted again");
+	init(db, Some(&file.0), None).expect("the same key is accepted again");
 
 	let other_seed = KeyFile::new(&key_line("a_Rfc1", OTHER_SEED));
-	init(db, Some(&other_seed.0)).expect_err("a different seed is refused");
+	init(db, Some(&other_seed.0), None).expect_err("a different seed is refused");
 
 	let other_version = KeyFile::new(&key_line("b_Rfc1", SEED));
-	init(db, Some(&other_version.0)).expect_err("a different version is refused");
+	init(db, Some(&other_version.0), None).expect_err("a different version is refused");
 
-	init(db, Some(&file.0)).expect("the refused keys changed nothing");
+	init(db, Some(&file.0), None).expect("the refused keys changed nothing");
 
 	Ok(())
 }
@@ -136,10 +139,54 @@ async fn generated_key_is_not_replaced_by_a_configured_one() -> Result {
 	};
 
 	let file = KeyFile::new(&key_line("a_Rfc1", SEED));
-	init(&fixture.services.db, Some(&file.0)).expect_err("the generated key is kept");
+	init(&fixture.services.db, Some(&file.0), None).expect_err("the generated key is kept");
 
-	let (keypair, _) = init(&fixture.services.db, None)?;
+	let (keypair, _) = init(&fixture.services.db, None, None)?;
 	assert_eq!(keypair.version(), fixture.services.server_keys.keypair().version());
+
+	Ok(())
+}
+
+#[tokio::test]
+async fn rotation_retires_the_stored_key_into_old_verify_keys() -> Result {
+	let file = KeyFile::new(&key_line("a_Rfc1", SEED));
+	let config = Figment::new().merge(("federation.signing_key_path", &file.0));
+	let Some(fixture) = fixture(config).await? else {
+		return Ok(());
+	};
+
+	let db = &fixture.services.db;
+	let server_name = fixture.services.globals.server_name();
+	let same_id = KeyFile::new(&key_line("a_Rfc1", OTHER_SEED));
+	init(db, Some(&same_id.0), Some(server_name))
+		.expect_err("a new key under the old ID is refused");
+
+	let rotated = KeyFile::new(&key_line("b_Rfc2", OTHER_SEED));
+	let (keypair, verify_keys) = init(db, Some(&rotated.0), Some(server_name))?;
+	assert_eq!(keypair.version(), "b_Rfc2");
+	assert_eq!(
+		verify_keys
+			.keys()
+			.map(ToString::to_string)
+			.collect::<Vec<_>>(),
+		["ed25519:b_Rfc2"]
+	);
+
+	let stored: ServerSigningKeys = serde_json::from_slice(
+		&db["server_signingkeys"]
+			.get_blocking(server_name.as_str().as_bytes())
+			.expect("own key document"),
+	)
+	.expect("valid document");
+	let old = stored
+		.old_verify_keys
+		.get(&OwnedServerSigningKeyId::try_from("ed25519:a_Rfc1").expect("key ID"))
+		.expect("the retired key");
+	assert_eq!(STANDARD_NO_PAD.encode(old.key.as_bytes()), PUBLIC);
+
+	init(db, Some(&file.0), None)
+		.expect_err("the retired key is not taken back without rotating");
+	init(db, Some(&rotated.0), None).expect("the rotated key is now the stored one");
 
 	Ok(())
 }

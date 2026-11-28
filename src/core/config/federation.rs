@@ -168,14 +168,27 @@ pub struct Federation {
 	///
 	/// The key is saved to the database on first start, and later starts
 	/// refuse to run if the database holds a different key, rather than
-	/// replace it. The file is read on every start and a missing file stops
-	/// the server; unset the option to stop reading it. Keep the file
-	/// readable only by tuwunel.
+	/// replace it (see `signing_key_rotate`). The file is read on every
+	/// start and a missing file stops the server; unset the option to stop
+	/// reading it. Keep the file readable only by tuwunel.
 	///
 	/// example: "/etc/tuwunel/signing.key"
 	///
 	/// legacy: signing_key_path
 	pub signing_key_path: Option<PathBuf>,
+
+	/// Rotates the signing key: when `signing_key_path` holds a key with a
+	/// new key ID, the database's key is retired instead of the start being
+	/// refused.
+	///
+	/// The retired key is published in `old_verify_keys`, expired as of that
+	/// start, so other servers keep verifying the events it signed, and the
+	/// file's key signs from then on. Set it for the one start that rotates,
+	/// then unset it.
+	///
+	/// default: false
+	#[serde(default)]
+	pub signing_key_rotate: bool,
 
 	/// Settings for federation fanout.
 	///
@@ -512,6 +525,7 @@ impl Default for Federation {
 			allowed_remote_server_names_experimental: Default::default(),
 			enforce_stripped_state_pdu_validation: Default::default(),
 			signing_key_path: None,
+			signing_key_rotate: false,
 			fanout: Fanout::default(),
 			history: History::default(),
 			keys: Keys::default(),

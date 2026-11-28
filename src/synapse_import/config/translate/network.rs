@@ -136,7 +136,8 @@ fn listeners(out: &mut Out<'_>) {
 }
 
 /// Synapse serves the client well-known from public_baseurl, and the server
-/// one only with serve_server_wellknown.
+/// one only with serve_server_wellknown, from server_name, not public_baseurl
+/// (synapse/rest/well_known.py).
 fn discovery(out: &mut Out<'_>) {
 	let base = out
 		.take("public_baseurl")
@@ -148,15 +149,28 @@ fn discovery(out: &mut Out<'_>) {
 		.and_then(Value::as_bool)
 		.unwrap_or(false);
 
-	let Some(base) = base else {
-		return;
-	};
+	if let Some(base) = base {
+		out.set("global.well_known", "client", base.as_str().trim_end_matches('/'));
+	}
 
-	out.set("global.well_known", "client", base.as_str().trim_end_matches('/'));
-	if let (true, Some(host)) = (serve_server, base.host_str()) {
-		let port = base.port_or_known_default().unwrap_or(443);
+	if let (true, Some(server_name)) = (serve_server, out.take("server_name").and_then(string)) {
 		out.note("global.well_known", "Synapse served this itself (serve_server_wellknown)");
-		out.set("global.well_known", "server", format!("{host}:{port}"));
+		out.set("global.well_known", "server", server_well_known(&server_name));
+	}
+}
+
+/// Synapse's `m.server`: the server name, on port 443 unless it names a port.
+pub(super) fn server_well_known(server_name: &str) -> String {
+	let has_port = server_name.rfind(':').is_some_and(|colon| {
+		server_name
+			.rfind(']')
+			.is_none_or(|bracket| colon > bracket)
+	});
+
+	if has_port {
+		server_name.to_owned()
+	} else {
+		format!("{server_name}:443")
 	}
 }
 
