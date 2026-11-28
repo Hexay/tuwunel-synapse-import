@@ -106,6 +106,19 @@ impl Window {
 
 const ENTERED: &str = "synapse_import_delta_room:";
 
+/// Every room this delta imported into, by any of its runs: what
+/// `--import-verify-delta` checks, whichever phase a rerun resumed from.
+pub(crate) async fn delta_rooms(services: &Services) -> Vec<String> {
+	let mut rooms: Vec<String> = entered(services)
+		.await
+		.iter()
+		.map(ToString::to_string)
+		.collect();
+
+	rooms.sort_unstable();
+	rooms
+}
+
 /// Rooms a delta entered before it stopped: their events may all be held.
 async fn entered(services: &Services) -> HashSet<OwnedRoomId> {
 	services.db["global"]

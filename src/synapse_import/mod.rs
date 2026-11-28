@@ -222,6 +222,10 @@ pub async fn import(services: &Services, import: &Import) -> Result<Report> {
 	phase!(services, "synapse_import_pushers", pushers::import(services, &source, r));
 
 	report.skipped.extend(source.take_malformed());
+	if import.delta {
+		report.delta_room_ids = shadow::delta_rooms(services).await;
+	}
+
 	match import.shadow {
 		| true => shadow::finish_shadow(services),
 		| false => stamp(services, FINISHED_MARKER),

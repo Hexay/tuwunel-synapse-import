@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use tuwunel_core::{Err, Result, err, info};
 use tuwunel_service::Services;
 
-pub(super) use self::window::{Since, Window, held};
+pub(super) use self::window::{Since, Window, delta_rooms, held};
 use super::{
 	Import, Report, STARTED_MARKER, marker_present,
 	source::{Dialect, Source},

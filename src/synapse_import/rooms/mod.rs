@@ -33,7 +33,8 @@ use crate::source::Row;
 
 /// A delta (`window`) re-enters a room imported before only for the events
 /// the window finds missing, and sets each room's directory listing to
-/// Synapse's, whether or not it re-enters the room.
+/// Synapse's, whether or not it re-enters the room. Every room a delta
+/// imports into is stamped entered (`shadow::delta_rooms`).
 pub(super) async fn import(
 	services: &Services,
 	source: &Source,
@@ -72,7 +73,12 @@ pub(super) async fn import(
 		}
 
 		let since = match (marker_present(services, &marker(&room_id)), window) {
-			| (false, _) => None,
+			| (false, window) => {
+				if window.is_some() {
+					Window::enter(services, &room_id);
+				}
+				None
+			},
 			| (true, Some(window)) if window.has(&room_id) => {
 				Window::enter(services, &room_id);
 				Report::count(&mut report.delta_rooms);
@@ -88,10 +94,6 @@ pub(super) async fn import(
 				continue;
 			},
 		};
-
-		if window.is_some() {
-			report.delta_room_ids.push(room_id.to_string());
-		}
 
 		match room_version(row.get(1)) {
 			| Ok(version) => pending.push(Pending {
