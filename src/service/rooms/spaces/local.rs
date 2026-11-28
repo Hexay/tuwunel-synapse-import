@@ -88,11 +88,17 @@ pub(super) async fn get_summary_and_children_local(
 		return Err!(Request(NotFound("Space room not found locally.")));
 	}
 
-	let children_state: Vec<_> = self
+	// Collected concurrently, so in no order until sorted.
+	let mut children: Vec<_> = self
 		.get_space_child_events(current_room)
-		.map(Event::into_format)
 		.collect()
 		.await;
+
+	super::order::sort_children(&mut children);
+	let children_state = children
+		.into_iter()
+		.map(Event::into_format)
+		.collect();
 
 	let summary = self
 		.get_room_summary(current_room, children_state, sender)

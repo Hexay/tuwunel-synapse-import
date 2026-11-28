@@ -1,6 +1,7 @@
 mod cache;
 mod federation;
 mod local;
+mod order;
 mod pagination_token;
 #[cfg(test)]
 mod tests;
