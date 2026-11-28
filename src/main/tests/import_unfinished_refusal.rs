@@ -1,8 +1,9 @@
 //! A start refused for an unfinished Synapse import runs no service first.
 //!
-//! A shadow import's database holds the import's one-time startup wakes, which
-//! the sender takes (and deletes) as it starts. Each boot is a child process,
-//! since a stopped server keeps the database lock until it exits.
+//! The seed clears a migration's stamp, which any start that reaches the
+//! migrations writes back, and leaves a startup wake the sender would take.
+//! The check boots without migrations. Each boot is a child process, since a
+//! stopped server keeps the database lock until it exits.
 
 #![cfg(test)]
 #![cfg(feature = "synapse_import")]
@@ -21,17 +22,18 @@ use tuwunel_service::Services;
 const DATABASE_ENV: &str = "IMPORT_REFUSAL_TEST_DATABASE";
 const PHASE_ENV: &str = "IMPORT_REFUSAL_TEST_PHASE";
 const SHADOW_WATERMARK: &[u8] = b"synapse_import_shadow_watermark";
+const MIGRATION_STAMP: &[u8] = b"rebuild_live_thread_activity";
 const WAKE: &[u8] = b"sending_startup_wake\xFFpeer.invalid";
 
 #[test]
-fn a_refused_start_keeps_the_import_startup_wakes() -> Result {
+fn a_refused_start_runs_no_migration_or_sender() -> Result {
 	if let Ok(phase) = var(PHASE_ENV) {
 		let database = PathBuf::from(var(DATABASE_ENV).expect("the child's database is set"));
 
 		return match phase.as_str() {
-			| "seed" => maintenance_boot(&database, &["fresh"], seed),
+			| "seed" => maintenance_boot(&database, &["fresh"], &[], seed),
 			| "refused" => refused_start(&database),
-			| "check" => maintenance_boot(&database, &[], wake_kept),
+			| "check" => maintenance_boot(&database, &[], &["database_migrations=false"], untouched),
 			| _ => Err!("unknown import refusal child phase: {phase}"),
 		};
 	}
@@ -46,7 +48,9 @@ fn a_refused_start_keeps_the_import_startup_wakes() -> Result {
 }
 
 async fn seed(services: &Services) -> Result {
-	services.db["global"].insert(SHADOW_WATERMARK, b"{}");
+	let global = &services.db["global"];
+	global.insert(SHADOW_WATERMARK, b"{}");
+	global.remove(MIGRATION_STAMP);
 	services
 		.sending
 		.wake_at_next_start(server_name!("peer.invalid"));
@@ -54,8 +58,13 @@ async fn seed(services: &Services) -> Result {
 	Ok(())
 }
 
-async fn wake_kept(services: &Services) -> Result {
-	match services.db["global"].get(WAKE).await {
+async fn untouched(services: &Services) -> Result {
+	let global = &services.db["global"];
+	if global.get(MIGRATION_STAMP).await.is_ok() {
+		return Err!("the refused start ran the migrations");
+	}
+
+	match global.get(WAKE).await {
 		| Ok(_) => Ok(()),
 		| Err(_) => Err!("the refused start took the import's startup wake"),
 	}
@@ -80,14 +89,17 @@ fn refused_start(database: &Path) -> Result {
 	}
 }
 
-fn maintenance_boot<F>(database: &Path, harnesses: &[&str], exercise: F) -> Result
+fn maintenance_boot<F>(database: &Path, harnesses: &[&str], options: &[&str], exercise: F) -> Result
 where
 	F: AsyncFnOnce(&Services) -> Result,
 {
-	let args = Args::default_test(harnesses)
-		.with_maintenance()
-		.with_database_path(database)
-		.with_option("logging.enable=false");
+	let args = options.iter().fold(
+		Args::default_test(harnesses)
+			.with_maintenance()
+			.with_database_path(database)
+			.with_option("logging.enable=false"),
+		|args, option| args.with_option(*option),
+	);
 
 	let runtime = Runtime::new(Some(&args))?;
 	let server = Server::new(Some(&args), Some(&runtime))?;
