@@ -207,6 +207,8 @@ differently from Synapse:
 - History Synapse never fetched in the middle of a room (a gap it left
   behind a backward extremity) stays missing: Tuwunel backfills only before
   a room's oldest event, so paging back crosses the gap without filling it.
+  For the same reason, a user who left a federated room and rejoins it
+  doesn't get what was sent while they were away.
 - A sliding sync client still holding Synapse's `pos` gets `M_UNKNOWN_POS`
   and starts its connection again, which also makes it refetch the device
   lists of everyone it tracks.
