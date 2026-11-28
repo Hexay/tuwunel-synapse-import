@@ -154,7 +154,9 @@ At cutover:
    to-device messages, account flags, passwords, profiles, push rules, key
    backups, SSO links, appservices, invites, tags, aliases, directory
    listings, media and account data. If it stops partway, run it again.
-5. Check `verify.txt`, start Tuwunel, and switch the reverse proxy.
+5. Check `verify.txt`. With `--import-verify-delta`, copy Tuwunel's
+   database now, for the full verification below. Then start Tuwunel and
+   switch the reverse proxy.
 
 The delta refuses, before writing anything, when it can't carry a change
 over: a room deleted or purged since the shadow, a user erased since, or
@@ -162,7 +164,10 @@ Synapse backfilling history older than the shadow's. Start Synapse again and
 import into a new database. Verify after a delta is a full pass; add
 `--import-verify-delta` to check only the rooms the delta imported into
 (every other domain is still checked whole), and run a full
-`--import-verify-only` on a copy after starting (see
+`--import-verify-only` later on the copy taken in step 5, before Tuwunel's
+first start: on a copy taken after it, everything Tuwunel has done since
+(to-device messages delivered, notifications read, pushers and registration
+tokens used) shows as a difference (see
 [Verifying](synapse-import-results.md#verifying-the-import)).
 
 Before Tuwunel has served, backing out is only starting Synapse again: the

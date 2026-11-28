@@ -13,7 +13,7 @@ use tuwunel_core::{Err, Error, Result, err, warn};
 use tuwunel_service::Services;
 use tuwunel_synapse_import::{self as synapse_import, Import, Report, verify};
 
-use crate::{Args, Runtime, Server, async_run, async_start, async_stop};
+use crate::{Args, Runtime, Server, StartGate, async_run, async_start, async_stop};
 
 /// Writes the --translate-synapse-config the arguments ask for, if any, before
 /// any tuwunel config or database is opened. Returns whether it ran.
@@ -26,31 +26,12 @@ pub fn translate_if_requested(args: &Args) -> Result<bool> {
 	if out.as_os_str() == "-" {
 		std::io::stdout().write_all(config.as_bytes())?;
 	} else {
-		write_private(out, config.as_bytes())
+		// Synapse's secrets: SMTP and TURN passwords, OIDC client secrets, the bcrypt pepper.
+		synapse_import::write_private(out, config.as_bytes())
 			.map_err(|e| err!("Cannot write the translated config to {}: {e}", out.display()))?;
 	}
 
 	Ok(true)
-}
-
-/// Owner-only, an existing file included: the translation carries Synapse's
-/// secrets (SMTP and TURN passwords, OIDC client secrets, the bcrypt pepper).
-fn write_private(path: &Path, contents: &[u8]) -> std::io::Result<()> {
-	use std::{
-		fs::{OpenOptions, Permissions},
-		os::unix::fs::{OpenOptionsExt, PermissionsExt},
-	};
-
-	let mut file = OpenOptions::new()
-		.write(true)
-		.create(true)
-		.truncate(false)
-		.mode(0o600)
-		.open(path)?;
-
-	file.set_permissions(Permissions::from_mode(0o600))?;
-	file.set_len(0)?;
-	file.write_all(contents)
 }
 
 /// Runs the import the arguments ask for, if any. Returns whether one ran.
@@ -159,9 +140,17 @@ pub fn exec_if_requested(server: &Arc<Server>, runtime: &Runtime, args: &Args) -
 	Ok(true)
 }
 
-/// Refuses to serve a database a Synapse import didn't finish, unless
-/// --serve-unfinished-import allows it.
-pub fn refuse_unfinished(services: &Services, allowed: bool) -> Result {
+/// Refuses to serve a database a Synapse import didn't finish.
+///
+/// --serve-unfinished-import allows it. Refused before any service worker
+/// starts: the sender would take the import's one-time startup wakes and
+/// federate from the unfinished database.
+#[must_use]
+pub fn unfinished_import_gate(allowed: bool) -> StartGate {
+	Box::new(move |services| refuse_unfinished(services, allowed))
+}
+
+fn refuse_unfinished(services: &Services, allowed: bool) -> Result {
 	match synapse_import::unfinished(services) {
 		| Some(why) if !allowed =>
 			Err!("Not serving: {why}. To serve it anyway, start with --serve-unfinished-import."),
@@ -204,30 +193,5 @@ fn remove_dry_run_database(path: &Path) -> Result {
 				return Err!("Cannot delete the dry-run database {}: {e}", path.display()),
 			| _ => return Ok(()),
 		}
-	}
-}
-
-#[cfg(test)]
-mod tests {
-	use std::{fs, os::unix::fs::PermissionsExt};
-
-	use super::write_private;
-
-	#[test]
-	fn the_translation_is_owner_only_even_over_a_readable_file() {
-		let path = std::env::temp_dir().join(format!("translate-{}.toml", std::process::id()));
-		fs::write(&path, "old, longer contents").expect("a file");
-		fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).expect("permissions");
-
-		write_private(&path, b"new").expect("written");
-		let mode = fs::metadata(&path)
-			.expect("metadata")
-			.permissions()
-			.mode();
-		let contents = fs::read_to_string(&path).expect("readable");
-		fs::remove_file(&path).expect("removed");
-
-		assert_eq!(mode & 0o777, 0o600);
-		assert_eq!(contents, "new");
 	}
 }

@@ -83,6 +83,13 @@ pub(super) async fn auth<A: AuthDispatch>(
 		| token => token,
 	};
 
+	if let (Token::User((user_id, device_id, _)), Some(access_token)) = (&token, access_token) {
+		services
+			.users
+			.confirm_refresh_successor(user_id, device_id, access_token)
+			.await;
+	}
+
 	let token = appservice_ip_check(request, token);
 	if A::SCHEME == Scheme::None {
 		check_auth_still_required(services, &token, route)?;

@@ -24,8 +24,7 @@ use tuwunel_service::{Services, pusher::Notified, rooms::short::ShortRoomId};
 
 use super::{
 	Report,
-	shadow::Since,
-	source::{Param, Source, user_id},
+	source::{Source, user_id},
 };
 use crate::source::Row;
 
@@ -35,33 +34,16 @@ const DEFAULT_NOTIFY: &str = r#"["notify",{"set_tweak":"highlight","value":false
 const DEFAULT_HIGHLIGHT: &str =
 	r#"["notify",{"set_tweak":"sound","value":"default"},{"set_tweak":"highlight"}]"#;
 
-/// A delta (`since`) lists only notifications of events in its window: the
-/// rest are already listed, and listing one again changes nothing.
-pub(super) async fn import(
-	services: &Services,
-	source: &Source,
-	since: Option<Since>,
-	report: &mut Report,
-) -> Result {
+/// A delta lists every notification again: its prune emptied the lists, since
+/// Synapse deletes push actions the shadow had listed.
+pub(super) async fn import(services: &Services, source: &Source, report: &mut Report) -> Result {
 	counts::import(services, source, report).await?;
 	stamps::import(services, source).await?;
-	list(services, source, since, report).await
+	list(services, source, report).await
 }
 
-async fn list(
-	services: &Services,
-	source: &Source,
-	since: Option<Since>,
-	report: &mut Report,
-) -> Result {
-	let window = since.map(|since| since.stream());
-	let sql = list_sql(window.is_some());
-	let params: Vec<&dyn Param> = match &window {
-		| Some(window) => vec![window],
-		| None => Vec::new(),
-	};
-
-	let mut rows = pin!(source.stream(&sql, &params).await?);
+async fn list(services: &Services, source: &Source, report: &mut Report) -> Result {
+	let mut rows = pin!(source.stream(list_sql(), &[]).await?);
 
 	let mut lookups = Lookups::default();
 	while let Some(row) = rows.try_next().await? {
@@ -83,15 +65,11 @@ async fn list(
 	Ok(())
 }
 
-/// The push actions that notified, of every local user; with `window`, only
-/// those past `$1`.
-pub(super) fn list_sql(window: bool) -> String {
-	format!(
-		"SELECT a.user_id, a.event_id, a.actions, a.highlight, a.profile_tag, e.received_ts \
-		 FROM event_push_actions a JOIN events e USING (event_id) WHERE a.notif = 1 AND \
-		 a.user_id IN (SELECT name FROM users) {} ORDER BY a.stream_ordering",
-		if window { "AND a.stream_ordering > $1" } else { "" }
-	)
+/// The push actions that notified, of every local user.
+pub(super) fn list_sql() -> &'static str {
+	"SELECT a.user_id, a.event_id, a.actions, a.highlight, a.profile_tag, e.received_ts FROM \
+	 event_push_actions a JOIN events e USING (event_id) WHERE a.notif = 1 AND a.user_id IN \
+	 (SELECT name FROM users) ORDER BY a.stream_ordering"
 }
 
 /// Rows come an event at a time, one per notified member, mostly with the

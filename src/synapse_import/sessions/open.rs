@@ -50,6 +50,7 @@ pub(super) async fn open(
 					user_id,
 					device_id,
 					&refresh_token_key(&predecessor.refresh),
+					earlier_access(predecessor).and_then(|(token, _)| token),
 				)
 				.await,
 		| None => Ok(()),

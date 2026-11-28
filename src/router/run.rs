@@ -15,7 +15,7 @@ use tuwunel_core::{
 };
 use tuwunel_service::Services;
 
-use crate::{handle::ServerHandle, serve};
+use crate::{StartGate, handle::ServerHandle, serve};
 
 /// How often startup reports its progress and extends the service manager's
 /// timeout.
@@ -87,9 +87,10 @@ pub(crate) async fn run(services: Arc<Services>) -> Result {
 	res
 }
 
-/// Async initializations
+/// Async initializations; `gate` sees the opened database before any migration
+/// runs or service starts.
 #[tracing::instrument(skip_all)]
-pub(crate) async fn start(server: Arc<Server>) -> Result<Arc<Services>> {
+pub(crate) async fn start(server: Arc<Server>, gate: StartGate) -> Result<Arc<Services>> {
 	debug!("Starting...");
 
 	// The ticker holds the stop timeout open too, so ending it any earlier lets a
@@ -104,7 +105,12 @@ pub(crate) async fn start(server: Arc<Server>) -> Result<Arc<Services>> {
 		abort.abort();
 	}}
 
-	let services = async move { Services::build(server).await?.start().await }.await;
+	let services = async move {
+		let services = Services::build(server).await?;
+		gate(&services)?;
+		services.start().await
+	}
+	.await;
 
 	reporter.abort();
 	_ = reporter.await;

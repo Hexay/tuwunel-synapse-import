@@ -21,6 +21,9 @@ use tuwunel_service::Services;
 
 pub use self::{args::Args, runtime::Runtime, server::Server};
 
+/// See `tuwunel_router::StartGate`.
+pub type StartGate = Box<dyn FnOnce(&Services) -> Result + Send>;
+
 mod_ctor! {}
 mod_dtor! {}
 rustc_flags_capture! {}
@@ -54,7 +57,12 @@ pub async fn async_exec(server: &Arc<Server>) -> Result {
 		abort.abort();
 	}}
 
-	let started = async_start(server).await;
+	#[cfg(feature = "synapse_import")]
+	let gate = import::unfinished_import_gate(server.serve_unfinished_import);
+	#[cfg(not(feature = "synapse_import"))]
+	let gate: StartGate = Box::new(|_| Ok(()));
+
+	let started = async_start_gated(server, gate).await;
 
 	// Services were never inserted, so run and stop have nothing to operate on,
 	// and the listener must not open on a half-migrated database.
@@ -66,19 +74,7 @@ pub async fn async_exec(server: &Arc<Server>) -> Result {
 		return Ok(());
 	}
 
-	let services = started?;
-
-	#[cfg(feature = "synapse_import")]
-	if let Err(error) = import::refuse_unfinished(&services, server.serve_unfinished_import) {
-		drop(services);
-		server.server.shutdown()?;
-		async_stop(server).await?;
-		signals.await?;
-
-		return Err(error);
-	}
-
-	drop(services);
+	drop(started?);
 	async_run(server).await?;
 	async_stop(server).await?;
 	signals.await?;
@@ -103,9 +99,16 @@ fn cancelled_by_shutdown(server: &CoreServer, error: &Error) -> bool {
 /// inserted only on success, so a failed start leaves the slot empty.
 #[cfg(any(not(tuwunel_mods), not(feature = "tuwunel_mods")))]
 pub async fn async_start(server: &Arc<Server>) -> Result<Arc<Services>> {
+	async_start_gated(server, Box::new(|_| Ok(()))).await
+}
+
+/// [`async_start`], refused by `gate` before any migration runs or service
+/// worker starts.
+#[cfg(any(not(tuwunel_mods), not(feature = "tuwunel_mods")))]
+pub async fn async_start_gated(server: &Arc<Server>, gate: StartGate) -> Result<Arc<Services>> {
 	extern crate tuwunel_router as router;
 
-	Ok(match router::start(&server.server).await {
+	Ok(match router::start_gated(&server.server, gate).await {
 		| Ok(services) => server
 			.services
 			.lock()

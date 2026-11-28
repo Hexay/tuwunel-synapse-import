@@ -26,7 +26,7 @@ pub(super) async fn verify(ctx: &mut Ctx<'_>) -> Result {
 	let services = ctx.services;
 	let mut expected: BTreeMap<OwnedUserId, List> = BTreeMap::new();
 	let mut lookups = Lookups::default();
-	let mut rows = pin!(ctx.source.stream(&list_sql(false), &[]).await?);
+	let mut rows = pin!(ctx.source.stream(list_sql(), &[]).await?);
 	while let Some(row) = rows.try_next().await? {
 		match notified(services, &mut lookups, &row).await {
 			| Ok((user_id, count, notified)) =>

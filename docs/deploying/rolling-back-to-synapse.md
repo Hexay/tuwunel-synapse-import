@@ -39,6 +39,7 @@ It opens Tuwunel's database read-only, reads Synapse's, and writes:
 | `new_users` | Registered on Tuwunel only: gone on Synapse |
 | `claimed_one_time_keys` | One-time keys Tuwunel handed out. Synapse would hand them out again, and messages encrypted with a reused key can't be decrypted |
 | `used_fallback_keys` | Fallback keys Tuwunel handed out, which Synapse still has as unused |
+| `signing_key` | Set when Tuwunel rotated the server's signing key (`signing_key_rotate`). Peers can verify the events Tuwunel signed with its new key only while Synapse serves that key, and peers that cached Tuwunel's key list now hold Synapse's key as expired |
 
 and `rollback.sql` beside it, which deletes the claimed one-time keys from
 Synapse and marks the used fallback keys used, in one transaction. With MAS,
@@ -54,8 +55,13 @@ MAS's.
    SQLite `sqlite3 homeserver.db < rollback.sql`. Keys whose IDs hold a
    backslash are left out of the SQL and named in the JSON: delete those by
    hand.
-4. Start Synapse (and MAS) and point the reverse proxy back at it.
-5. Tell the users in `refreshed_sessions` and `new_sessions` to sign in again,
+4. If the report has a `signing_key`, copy Tuwunel's `signing_key_path` file
+   over Synapse's `signing_key_path`, so Synapse signs with
+   `signing_key.tuwunel_key_id`. Then add each entry of
+   `signing_key.old_signing_keys` to `old_signing_keys` in homeserver.yaml,
+   with its `key` and `expired_ts`.
+5. Start Synapse (and MAS) and point the reverse proxy back at it.
+6. Tell the users in `refreshed_sessions` and `new_sessions` to sign in again,
    and those in `new_users` that their accounts are gone.
 
 The fixture tests this end to end on PostgreSQL and SQLite: after Tuwunel has

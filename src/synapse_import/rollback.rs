@@ -9,15 +9,17 @@
 
 mod keys;
 mod sessions;
+mod signing_key;
 
 use std::{fmt::Write as _, path::Path};
 
 use ruma::{OwnedDeviceId, OwnedUserId};
 use serde::Serialize;
-use tuwunel_core::{Result, err, info};
+use tuwunel_core::{Result, err, info, warn};
 use tuwunel_service::Services;
 
-use super::{Import, mas::Mas, source::Source};
+pub use self::signing_key::{OldSigningKey, SigningKeyChange};
+use super::{Import, mas::Mas, private_file::write_private, source::Source};
 
 #[derive(Debug, Default, Serialize)]
 pub struct Rollback {
@@ -40,6 +42,9 @@ pub struct Rollback {
 
 	/// Fallback keys tuwunel handed out; marked used in Synapse by the SQL.
 	pub used_fallback_keys: Vec<Key>,
+
+	/// Set when tuwunel rotated the signing key: Synapse's config must change.
+	pub signing_key: Option<SigningKeyChange>,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq, PartialOrd, Ord)]
@@ -64,6 +69,14 @@ pub async fn rollback(services: &Services, import: &Import) -> Result<Rollback> 
 
 	sessions::compare(services, &source, mas.as_ref(), &mut rollback).await?;
 	keys::compare(services, &source, &mut rollback).await?;
+	rollback.signing_key = signing_key::compare(services, import).await?;
+	if let Some(change) = &rollback.signing_key {
+		warn!(
+			"Tuwunel signs with {}, not Synapse's {}: give Synapse Tuwunel's signing key and \
+			 the report's old_signing_keys before starting it",
+			change.tuwunel_key_id, change.synapse_key_id
+		);
+	}
 
 	info!(
 		refreshed = rollback.refreshed_sessions.len(),
@@ -82,11 +95,11 @@ impl Rollback {
 	/// Writes the report as JSON to `path`, and the SQL beside it as .sql.
 	pub fn write(&self, path: &Path) -> Result {
 		let json = serde_json::to_vec_pretty(self).expect("the report serializes");
-		std::fs::write(path, json)
+		write_private(path, &json)
 			.map_err(|e| err!("Cannot write the rollback report to {}: {e}", path.display()))?;
 
 		let sql_path = path.with_extension("sql");
-		std::fs::write(&sql_path, self.sql())
+		write_private(&sql_path, self.sql().as_bytes())
 			.map_err(|e| err!("Cannot write the rollback SQL to {}: {e}", sql_path.display()))
 	}
 

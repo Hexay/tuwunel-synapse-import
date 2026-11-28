@@ -10,6 +10,8 @@ use std::{
 use serde::Serialize;
 use tuwunel_core::{Result, err, info, warn};
 
+use crate::private_file::write_private;
+
 /// Mismatches and excuses kept in full; the rest are only counted.
 const KEEP: usize = 1000;
 
@@ -184,8 +186,8 @@ impl Verification {
 		let cannot =
 			|e: std::io::Error| err!("Cannot write the verification to {}: {e}", path.display());
 
-		std::fs::write(path, json).map_err(cannot)?;
-		std::fs::write(path.with_extension("txt"), self.summary()).map_err(cannot)
+		write_private(path, &json).map_err(cannot)?;
+		write_private(&path.with_extension("txt"), self.summary().as_bytes()).map_err(cannot)
 	}
 
 	pub fn log(&self) {

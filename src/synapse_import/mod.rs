@@ -66,6 +66,7 @@ mod notifications;
 mod preflight;
 mod presence;
 mod presync;
+mod private_file;
 mod push_rules;
 mod pushers;
 mod receipts;
@@ -90,6 +91,7 @@ use tuwunel_service::Services;
 use self::{config::SynapseConfig, mas::Mas, source::Source};
 pub use self::{
 	import::{DEFAULT_ROOM_WORKERS, Import},
+	private_file::write_private,
 	report::Report,
 };
 
@@ -194,7 +196,7 @@ pub async fn import(services: &Services, import: &Import) -> Result<Report> {
 	phase!(
 		services,
 		"synapse_import_notifications",
-		notifications::import(services, &source, window.as_ref().map(|w| w.since), r)
+		notifications::import(services, &source, r)
 	);
 	phase!(
 		services,

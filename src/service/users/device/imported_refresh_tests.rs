@@ -50,7 +50,12 @@ async fn kept_predecessor_refreshes_until_its_successor_rotates() -> Result {
 	assert!(spent.reused(), "without the grace window, a replaced token is a reuse");
 
 	users
-		.keep_predecessor_refresh_token(user_id, device_id, &refresh_token_key(r1))
+		.keep_predecessor_refresh_token(
+			user_id,
+			device_id,
+			&refresh_token_key(r1),
+			Some("syt_cm90YXRpbmc_PredecessorAccess_1abc"),
+		)
 		.await?;
 
 	let kept = users.classify_refresh_token(r1).await;
@@ -76,6 +81,77 @@ async fn kept_predecessor_refreshes_until_its_successor_rotates() -> Result {
 
 	let after = users.classify_refresh_token(r1).await;
 	assert!(matches!(after, RefreshToken::Unknown), "the predecessor outlived its successor");
+
+	Ok(())
+}
+
+/// Synapse refuses the predecessor once the client uses the refresh's access
+/// token (`has_next_access_token_been_used`); the predecessor's own doesn't
+/// count, nor does an exchange through the predecessor alone.
+#[tokio::test]
+async fn kept_predecessor_ends_when_its_successor_is_used() -> Result {
+	let config = Figment::new().merge(("authentication.refresh_token.reuse_grace", 0));
+	let Some(fixture) = fixture(config).await? else {
+		return Ok(());
+	};
+
+	let users = &fixture.services.users;
+	let user_id = user_id!("@confirming:localhost");
+	let device_id = device_id!("CONFIRMING");
+	let (a1, a2) =
+		("syt_Y29uZmlybQ_PredecessorAccess_1abc", "syt_Y29uZmlybQ_SuccessorAccess_2abcd");
+	let r1 = "syr_Y29uZmlybQ_PredecessorToken_1abcde";
+	let r2 = "syr_Y29uZmlybQ_SuccessorToken_2abcdef";
+	users.create(user_id, None, None).await?;
+	users
+		.create_device(
+			user_id,
+			Some(device_id),
+			(Some(a1), HOUR),
+			Some(&refresh_token_key(r1)),
+			None,
+			None,
+		)
+		.await?;
+	users
+		.set_access_token(user_id, device_id, a2, HOUR, Some(&refresh_token_key(r2)))
+		.await?;
+	users
+		.keep_predecessor_refresh_token(user_id, device_id, &refresh_token_key(r1), Some(a1))
+		.await?;
+
+	users
+		.confirm_refresh_successor(user_id, device_id, a1)
+		.await;
+	let kept = users.classify_refresh_token(r1).await;
+	assert!(
+		kept.exchangeable(),
+		"the predecessor's own access token confirmed its successor"
+	);
+
+	let (a3, expires_in) = users.generate_access_token(true);
+	let refreshed = users
+		.rotate_refresh_token(&kept, r1, (&a3, expires_in), ready(Ok(())))
+		.await?;
+	assert_eq!(refreshed, refresh_token_key(r2));
+	let again = users.classify_refresh_token(r1).await;
+	assert!(again.exchangeable(), "an exchange through the predecessor alone ended it");
+
+	users
+		.confirm_refresh_successor(user_id, device_id, &a3)
+		.await;
+	let after = users.classify_refresh_token(r1).await;
+	assert!(
+		matches!(after, RefreshToken::Unknown),
+		"the predecessor outlived its successor's use"
+	);
+	assert!(
+		users
+			.classify_refresh_token(r2)
+			.await
+			.exchangeable(),
+		"the successor stopped refreshing"
+	);
 
 	Ok(())
 }

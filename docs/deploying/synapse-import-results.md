@@ -43,8 +43,9 @@ checks (version, listing, timeline, state, members, extremities and the deep
 sample) cover only the rooms the delta imported into, listed in the report's
 `delta_room_ids`; the summary counts the rooms it left unchecked. A change
 the delta can't see in a room it didn't enter, such as history purged since
-the shadow, then goes unnoticed until a full verification, so run a full
-`--import-verify-only` on a copy afterwards.
+the shadow, then goes unnoticed until a full verification, so copy Tuwunel's
+database before its first start and run a full `--import-verify-only` on the
+copy.
 
 Registration tokens are checked one way only: Tuwunel's only listing of its
 tokens deletes the expired ones as it goes, and verify writes nothing.

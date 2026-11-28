@@ -2,11 +2,15 @@
 //! stamps and notification list the live append and receipt paths would have
 //! built up. Each overwrites, so a resumed import can repeat it.
 
+use std::future::ready;
+
+use futures::StreamExt;
 use ruma::{EventId, RoomId, UserId};
 use tuwunel_core::implement;
 use tuwunel_database::Json;
 
 use super::Notified;
+use crate::rooms::short::ShortRoomId;
 
 /// Sets one unread counter pair: the main timeline's, or a thread's.
 #[implement(super::Service)]
@@ -56,4 +60,27 @@ pub fn import_notification(&self, user_id: &UserId, count: u64, notified: &Notif
 	self.db
 		.useridcount_notification
 		.put((user_id, count), Json(notified));
+}
+
+/// Removes the user's notifications but those in `kept_room`, so an import
+/// can list Synapse's again without the ones it has since deleted.
+#[implement(super::Service)]
+pub async fn remove_imported_notifications(
+	&self,
+	user_id: &UserId,
+	kept_room: Option<ShortRoomId>,
+) {
+	let counts: Vec<u64> = self
+		.get_notifications(user_id, None)
+		.filter_map(|(count, notified)| {
+			ready((Some(notified.sroomid) != kept_room).then_some(count))
+		})
+		.collect()
+		.await;
+
+	for count in counts {
+		self.db
+			.useridcount_notification
+			.del((user_id, count));
+	}
 }

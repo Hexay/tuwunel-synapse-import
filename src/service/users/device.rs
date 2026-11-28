@@ -31,7 +31,7 @@ use tuwunel_core::{
 };
 use tuwunel_database::{Cbor, Deserialized, Ignore, Interfix, Json, Txn};
 
-use self::imported_refresh::KEPT_PREDECESSOR;
+use self::imported_refresh::{KEPT_PREDECESSOR, unconfirmed_key};
 use super::DeviceListChange;
 
 mod imported_refresh;
@@ -889,6 +889,7 @@ async fn forget_spent_refresh_token(
 	}
 
 	txn.del(&self.db.userdeviceid_spentrefresh, userdeviceid);
+	txn.del_raw(&self.db.spentrefresh_userdeviceid, unconfirmed_key(user_id, device_id));
 }
 
 /// Classification of a refresh token presented for rotation at a token

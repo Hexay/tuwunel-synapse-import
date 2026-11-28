@@ -17,8 +17,18 @@ use super::{REFRESH_TOKEN_PREFIX, refresh_token_key};
 /// which classifies inside the grace window whatever its length.
 pub(super) const KEPT_PREDECESSOR: u64 = u64::MAX;
 
+/// Prefixes the device's note that its kept predecessor is unconfirmed; it
+/// shares the spent tokens' map and value shape, and no token key starts so.
+const UNCONFIRMED: &[u8] = b"\xFFunconfirmed\xFF";
+
+pub(super) fn unconfirmed_key(user_id: &UserId, device_id: &DeviceId) -> Vec<u8> {
+	[UNCONFIRMED, user_id.as_bytes(), b"\xFF", device_id.as_bytes()].concat()
+}
+
 /// Keeps `predecessor`, a stored refresh token key, exchangeable for the
-/// device's current refresh token until that one rotates.
+/// device's current refresh token until that one rotates, or until the device
+/// makes a request with an access token other than `predecessor_access`, the
+/// one issued with the predecessor (`confirm_refresh_successor`).
 ///
 /// Synapse honours the token a refresh replaced until the client uses what the
 /// refresh issued, so a client whose refresh response was lost can retry with
@@ -29,6 +39,7 @@ pub async fn keep_predecessor_refresh_token(
 	user_id: &UserId,
 	device_id: &DeviceId,
 	predecessor: &str,
+	predecessor_access: Option<&str>,
 ) -> Result {
 	debug_assert!(predecessor.starts_with(REFRESH_TOKEN_PREFIX), "predecessor missing prefix");
 
@@ -48,9 +59,56 @@ pub async fn keep_predecessor_refresh_token(
 	let value = (user_id, device_id, current.as_str(), KEPT_PREDECESSOR);
 	txn.raw_put(&self.db.spentrefresh_userdeviceid, predecessor, value);
 	txn.put_raw(&self.db.userdeviceid_spentrefresh, userdeviceid, predecessor);
+
+	let unconfirmed = (user_id, device_id, predecessor_access.unwrap_or(""), KEPT_PREDECESSOR);
+	txn.raw_put(
+		&self.db.spentrefresh_userdeviceid,
+		unconfirmed_key(user_id, device_id),
+		unconfirmed,
+	);
 	txn.execute();
 
 	Ok(())
+}
+
+/// Called on each request authenticated by a device's access token: one other
+/// than its kept predecessor's own means the client has the successor, and the
+/// predecessor is forgotten, so presenting it again is refused, as on Synapse.
+#[implement(super::super::Service)]
+pub async fn confirm_refresh_successor(
+	&self,
+	user_id: &UserId,
+	device_id: &DeviceId,
+	access_token: &str,
+) {
+	let key = unconfirmed_key(user_id, device_id);
+	let predecessor_access = async || {
+		self.db
+			.spentrefresh_userdeviceid
+			.get(&key)
+			.await
+			.deserialized::<(Ignore, Ignore, String, Ignore)>()
+			.map(|(_, _, access, _)| access)
+	};
+
+	if predecessor_access()
+		.await
+		.ok()
+		.is_none_or(|access| access == access_token)
+	{
+		return;
+	}
+
+	let _lock = self.lock_device(user_id, device_id).await;
+	if predecessor_access().await.is_err() {
+		return;
+	}
+
+	let mut txn = self.services.db.txn();
+	self.forget_spent_refresh_token(user_id, device_id, &mut txn)
+		.await;
+
+	txn.execute();
 }
 
 /// Moves each device's bare foreign refresh token (`syr_`, `mcr_`, `mar_`)

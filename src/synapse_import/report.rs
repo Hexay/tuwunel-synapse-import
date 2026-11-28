@@ -5,7 +5,7 @@ use std::{fmt::Display, path::Path};
 use serde::{Deserialize, Serialize};
 use tuwunel_core::{Result, err, info, warn};
 
-use super::{media, skipped};
+use super::{media, private_file::write_private, skipped};
 
 /// What an import carried over, and what it had to leave behind. A resumed
 /// import counts only what it did itself.
@@ -89,7 +89,7 @@ impl Report {
 	pub fn write_json(&self, path: &Path) -> Result {
 		let json = serde_json::to_vec_pretty(self).expect("the report serializes");
 
-		std::fs::write(path, json)
+		write_private(path, &json)
 			.map_err(|e| err!("Cannot write the import report to {}: {e}", path.display()))
 	}
 
