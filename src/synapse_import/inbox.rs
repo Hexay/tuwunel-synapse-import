@@ -4,7 +4,7 @@
 use std::{collections::HashSet, pin::pin};
 
 use futures::TryStreamExt;
-use ruma::{OwnedDeviceId, OwnedUserId};
+use ruma::{OwnedDeviceId, OwnedServerName, OwnedUserId};
 use serde::Deserialize;
 use serde_json::Value;
 use tuwunel_core::{Result, err};
@@ -68,6 +68,36 @@ pub(super) async fn import(services: &Services, source: &Source, report: &mut Re
 		report.skip(format!(
 			"{unsent} to-device messages for users on other servers were never sent"
 		));
+	}
+
+	import_federation_inbox(services, source, report).await
+}
+
+/// The to-device message IDs Synapse took from each peer, so a peer retrying
+/// one after the cutover isn't delivered it twice.
+async fn import_federation_inbox(
+	services: &Services,
+	source: &Source,
+	report: &mut Report,
+) -> Result {
+	let mut rows = pin!(
+		source
+			.stream("SELECT origin, message_id FROM device_federation_inbox", &[])
+			.await?
+	);
+
+	while let Some(row) = rows.try_next().await? {
+		let origin = OwnedServerName::try_from(row.get::<_, &str>(0))
+			.map_err(|e| err!("invalid origin: {e}"));
+		let Some(origin) = report.keep("device_federation_inbox", origin) else {
+			continue;
+		};
+
+		services
+			.transaction_ids
+			.add_imported_to_device(&origin, row.get(1));
+
+		Report::count(&mut report.to_device_seen);
 	}
 
 	Ok(())

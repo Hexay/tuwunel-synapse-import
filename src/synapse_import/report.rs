@@ -50,6 +50,9 @@ pub struct Report {
 	pub backups: usize,
 	pub room_keys: usize,
 	pub to_device: usize,
+	/// Peers' to-device message IDs Synapse had received, kept for dedup.
+	#[serde(default)]
+	pub to_device_seen: usize,
 	pub account_data: usize,
 	pub tags: usize,
 	pub filters: usize,
