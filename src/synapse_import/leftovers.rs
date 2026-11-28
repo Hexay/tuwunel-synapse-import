@@ -1,6 +1,9 @@
 //! Synapse data tuwunel has no place for, counted in the report so nothing is
 //! dropped silently.
 
+use std::collections::HashSet;
+
+use serde_json::{Map, Value};
 use tuwunel_core::Result;
 
 use super::{Report, mas::Mas, source::Source};
@@ -80,12 +83,6 @@ const LEFTOVERS: &[(&str, &str, &str)] = &[
 		 missing",
 	),
 	(
-		"current_state_events",
-		OPEN_3PID_INVITES,
-		"open third-party (email) invites: tuwunel can't redeem them (no /3pid/onbind), so \
-		 binding the address won't turn one into a membership; invite the user again",
-	),
-	(
 		"room_retention",
 		"r JOIN current_state_events c USING (event_id) WHERE r.max_lifetime IS NOT NULL",
 		"rooms with a message retention policy: tuwunel doesn't purge old messages",
@@ -109,16 +106,50 @@ const BACKWARD_GAPS: &str = "b WHERE EXISTS (SELECT 1 FROM event_edges g JOIN ev
                              AND e.topological_ordering > (SELECT min(f.topological_ordering) \
                              FROM events f WHERE f.room_id = b.room_id AND NOT f.outlier))";
 
-/// Revoked invites have empty content; a redeemed one is named by the
-/// membership's `third_party_invite.signed.token`. `OFFSET 0` keeps the JSON
-/// casts off other rows, which may hold invalid JSON.
-const OPEN_3PID_INVITES: &str =
-	"c WHERE c.type = 'm.room.third_party_invite' AND EXISTS (SELECT 1 FROM (SELECT json FROM \
-	 event_json WHERE event_id = c.event_id OFFSET 0) j WHERE j.json::jsonb -> 'content' <> \
-	 '{}'::jsonb) AND NOT EXISTS (SELECT 1 FROM current_state_events m, LATERAL (SELECT json \
-	 FROM event_json WHERE event_id = m.event_id OFFSET 0) mj WHERE m.room_id = c.room_id AND \
-	 m.type = 'm.room.member' AND mj.json::jsonb #>> \
-	 '{content,third_party_invite,signed,token}' = c.state_key)";
+const THIRD_PARTY_INVITES: &str = "SELECT c.room_id, c.state_key, j.json FROM \
+                                   current_state_events c JOIN event_json j USING (event_id) \
+                                   WHERE c.type = 'm.room.third_party_invite'";
+
+const THIRD_PARTY_MEMBERS: &str = "SELECT m.room_id, j.json FROM current_state_events m JOIN \
+                                   event_json j USING (event_id) WHERE m.type = 'm.room.member' \
+                                   AND j.json LIKE '%third_party_invite%'";
+
+/// Revoked invites have empty content; a redeemed one is named by a
+/// membership's `third_party_invite.signed.token`. Parsed here, not in SQL:
+/// SQLite has no jsonb, and rows may hold invalid JSON.
+async fn open_third_party_invites(source: &Source) -> Result<usize> {
+	let invites = source.rows(THIRD_PARTY_INVITES, &[]).await?;
+	if invites.is_empty() {
+		return Ok(0);
+	}
+
+	let redeemed: HashSet<(String, String)> = source
+		.rows(THIRD_PARTY_MEMBERS, &[])
+		.await?
+		.iter()
+		.filter_map(|row| {
+			let json: Value = serde_json::from_str(row.get(1)).ok()?;
+			let token = json
+				.pointer("/content/third_party_invite/signed/token")?
+				.as_str()?;
+
+			Some((row.get::<_, &str>(0).to_owned(), token.to_owned()))
+		})
+		.collect();
+
+	Ok(invites
+		.iter()
+		.filter(|row| {
+			let open = serde_json::from_str::<Value>(row.get(2))
+				.ok()
+				.and_then(|json| json.get("content").cloned())
+				.is_some_and(|content| content != Value::Object(Map::new()));
+
+			let key = (row.get::<_, &str>(0).to_owned(), row.get::<_, &str>(1).to_owned());
+			open && !redeemed.contains(&key)
+		})
+		.count())
+}
 
 pub(super) async fn report(source: &Source, mas: Option<&Mas>, report: &mut Report) -> Result {
 	if let Some(mas) = mas {
@@ -134,6 +165,15 @@ pub(super) async fn report(source: &Source, mas: Option<&Mas>, report: &mut Repo
 		if count > 0 {
 			report.skip(format!("{count} {what}"));
 		}
+	}
+
+	let open = open_third_party_invites(source).await?;
+	if open > 0 {
+		report.skip(format!(
+			"{open} open third-party (email) invites: tuwunel can't redeem them (no \
+			 /3pid/onbind), so binding the address won't turn one into a membership; invite the \
+			 user again"
+		));
 	}
 
 	Ok(())
