@@ -33,7 +33,8 @@ fn a_refused_start_runs_no_migration_or_sender() -> Result {
 		return match phase.as_str() {
 			| "seed" => maintenance_boot(&database, &["fresh"], &[], seed),
 			| "refused" => refused_start(&database),
-			| "check" => maintenance_boot(&database, &[], &["database_migrations=false"], untouched),
+			| "check" =>
+				maintenance_boot(&database, &[], &["database_migrations=false"], untouched),
 			| _ => Err!("unknown import refusal child phase: {phase}"),
 		};
 	}
@@ -89,7 +90,12 @@ fn refused_start(database: &Path) -> Result {
 	}
 }
 
-fn maintenance_boot<F>(database: &Path, harnesses: &[&str], options: &[&str], exercise: F) -> Result
+fn maintenance_boot<F>(
+	database: &Path,
+	harnesses: &[&str],
+	options: &[&str],
+	exercise: F,
+) -> Result
 where
 	F: AsyncFnOnce(&Services) -> Result,
 {

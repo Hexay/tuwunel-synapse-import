@@ -137,7 +137,8 @@ async fn collect_room(
 		.map(ToOwned::to_owned)
 		.collect::<HashSet<_>>();
 
-	let (current_shortstatehash, device_list_changed) = join(current_shortstatehash, room_keys_changed)
+	let (current_shortstatehash, device_list_changed) =
+		join(current_shortstatehash, room_keys_changed)
 			.boxed() // erase region
 			.await;
 
