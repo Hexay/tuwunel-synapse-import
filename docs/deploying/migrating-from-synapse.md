@@ -149,8 +149,10 @@ At cutover:
 The delta refuses, before writing anything, when it can't carry a change
 over: a room deleted or purged since the shadow, a user erased since, or
 Synapse backfilling history older than the shadow's. Start Synapse again and
-import into a new database. Verify after a delta is a full pass; on a large
-server run `--import-verify-only` on a copy after starting (see
+import into a new database. Verify after a delta is a full pass; add
+`--import-verify-delta` to check only the rooms the delta imported into
+(every other domain is still checked whole), and run a full
+`--import-verify-only` on a copy after starting (see
 [Verifying](synapse-import-results.md#verifying-the-import)).
 
 Before Tuwunel has served, backing out is only starting Synapse again: the
