@@ -26,8 +26,8 @@ pub(super) async fn expiry_warnings(
 			source
 				.stream(
 					"SELECT e.origin_server_ts, j.json FROM events e JOIN event_json j USING \
-					 (event_id) JOIN rooms r USING (room_id) WHERE e.origin_server_ts > $1 AND \
-					 j.json LIKE $2 AND r.room_version NOT IN ('1', '2', '3', '4')",
+					 (event_id) JOIN rooms r ON r.room_id = e.room_id WHERE e.origin_server_ts \
+					 > $1 AND j.json LIKE $2 AND r.room_version NOT IN ('1', '2', '3', '4')",
 					&[&expired, &mention],
 				)
 				.await?
