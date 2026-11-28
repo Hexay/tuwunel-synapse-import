@@ -18,7 +18,7 @@ pub struct Report {
 	/// Delta only: rooms imported before that it took new events into.
 	pub delta_rooms: usize,
 	/// Delta only: every room it imported into, new ones included; what
-	/// `--import-verify-scope delta` checks.
+	/// `--import-verify-delta` checks.
 	pub delta_room_ids: Vec<String>,
 	/// Delta only: devices, and other rows (named), Synapse deleted since the
 	/// shadow.
