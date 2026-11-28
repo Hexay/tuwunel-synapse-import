@@ -682,6 +682,10 @@ async fn handle_edu_direct_to_device(
 		.existing_txnid(sender, None, message_id)
 		.await
 		.is_ok()
+		|| services
+			.transaction_ids
+			.imported_to_device(origin, message_id.as_str())
+			.await
 	{
 		return;
 	}

@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use ruma::{DeviceId, EventId, RoomId, TransactionId, UserId};
+use ruma::{DeviceId, EventId, RoomId, ServerName, TransactionId, UserId};
 use tuwunel_core::{Result, implement};
 use tuwunel_database::{Handle, Map, Txn};
 
@@ -72,6 +72,8 @@ type RoomKey<'a> = (
 const ROOM_SEND_TAG: &str = "room-send";
 const ROOM_REDACT_TAG: &str = "room-redact";
 const ROOM_DELAYED_TAG: &str = "room-delayed";
+/// Leads where every other key has a user ID, so the two never alias.
+const IMPORTED_TO_DEVICE_TAG: &str = "imported-to-device";
 
 impl crate::Service for Service {
 	fn build(args: &crate::Args<'_>) -> Result<Arc<Self>> {
@@ -165,6 +167,33 @@ pub async fn existing_room_txnid(
 	let key = room_txnid_key(txn, scope);
 
 	self.db.userdevicetxnid_response.qry(&key).await
+}
+
+#[implement(Service)]
+/// Marks a to-device message ID as already received from `origin`, by the
+/// server this one took over (`--import-synapse`). Synapse dedups on origin
+/// and message ID and keeps no sender, so the mark covers every sender there.
+pub fn add_imported_to_device(&self, origin: &ServerName, message_id: &str) {
+	self.db
+		.userdevicetxnid_response
+		.put_raw(imported_to_device_key(origin, message_id), b"");
+}
+
+#[implement(Service)]
+/// Whether [`Service::add_imported_to_device`] marked this message ID.
+pub async fn imported_to_device(&self, origin: &ServerName, message_id: &str) -> bool {
+	self.db
+		.userdevicetxnid_response
+		.qry(&imported_to_device_key(origin, message_id))
+		.await
+		.is_ok()
+}
+
+fn imported_to_device_key<'a>(
+	origin: &'a ServerName,
+	message_id: &'a str,
+) -> (&'static str, &'a ServerName, &'a str) {
+	(IMPORTED_TO_DEVICE_TAG, origin, message_id)
 }
 
 fn txnid_key<'a>(

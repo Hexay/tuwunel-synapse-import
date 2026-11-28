@@ -4,6 +4,7 @@
 //! them to a pure `*_problem` function that words the refusal, so every
 //! refusal is unit-tested without a server (see `preflight/tests.rs`).
 
+mod old_keys;
 mod problems;
 
 use std::ops::RangeInclusive;
@@ -53,6 +54,8 @@ pub(super) async fn check(
 	check_auth(services, config, mas, &mut problem, &mut live).await?;
 	let schema = check_source(source, &mut problem, &mut live).await?;
 	check_target(services, source, resuming, &mut problem).await?;
+	let server_name = services.globals.server_name().as_str();
+	warnings.extend(old_keys::expiry_warnings(source, config, server_name).await?);
 
 	match live_ok {
 		| true => warnings.extend(

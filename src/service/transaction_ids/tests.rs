@@ -6,10 +6,10 @@
 //! room tag, room identifier, and scope (an event type for a send or a delayed
 //! event, a target for a redaction) independently separate room keys.
 
-use ruma::{DeviceId, EventId, RoomId, TransactionId, UserId};
+use ruma::{DeviceId, EventId, RoomId, ServerName, TransactionId, UserId};
 use tuwunel_database::serialize_to_vec;
 
-use super::{RoomScope, RoomTxn, room_txnid_key, txnid_key};
+use super::{RoomScope, RoomTxn, imported_to_device_key, room_txnid_key, txnid_key};
 
 const USER: &str = "@user:example.com";
 const DEVICE: &str = "DEVICE";
@@ -88,6 +88,17 @@ fn redact_tag_and_target_are_independent_key_scopes() {
 
 	assert_ne!(redaction, room_key(Some(device()), room(), RoomScope::Redact(other_event())));
 	assert_ne!(redaction, room_key(Some(device()), room(), RoomScope::Send(EVENT)));
+}
+
+#[test]
+fn imported_to_device_key_is_tagged_by_origin() {
+	let origin: &ServerName = "remote.test"
+		.try_into()
+		.expect("valid server name");
+	assert_eq!(
+		serialize_to_vec(imported_to_device_key(origin, "m1")).expect("serialize"),
+		b"imported-to-device\xFFremote.test\xFFm1",
+	);
 }
 
 fn legacy_key(device_id: Option<&DeviceId>) -> Vec<u8> {
