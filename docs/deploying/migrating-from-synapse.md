@@ -166,7 +166,8 @@ over: a room deleted or purged since the shadow, a user erased since, or
 Synapse backfilling history older than the shadow's. Start Synapse again and
 import into a new database. Verify after a delta is a full pass; add
 `--import-verify-delta` to check only the rooms the delta imported into
-(every other domain is still checked whole), and run a full
+(every other domain is still checked whole, but other rooms'
+notifications only by event), and run a full
 `--import-verify-only` later on the copy taken in step 5, before Tuwunel's
 first start: on a copy taken after it, everything Tuwunel has done since
 (to-device messages delivered, notifications read, pushers and registration

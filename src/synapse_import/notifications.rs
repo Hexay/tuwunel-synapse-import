@@ -10,13 +10,13 @@
 //! day (highlights for a month), so tuwunel lists what Synapse would have.
 
 mod counts;
+mod list;
 mod stamps;
 #[cfg(test)]
 mod tests;
 
-use std::{collections::HashMap, pin::pin};
+use std::collections::HashMap;
 
-use futures::TryStreamExt;
 use ruma::{OwnedEventId, OwnedUserId, api::client::push::ProfileTag, push::Actions};
 use tuwunel_core::{Err, Result, err};
 use tuwunel_matrix::{PduCount, PduId};
@@ -34,35 +34,12 @@ const DEFAULT_NOTIFY: &str = r#"["notify",{"set_tweak":"highlight","value":false
 const DEFAULT_HIGHLIGHT: &str =
 	r#"["notify",{"set_tweak":"sound","value":"default"},{"set_tweak":"highlight"}]"#;
 
-/// A delta lists every notification again: its prune emptied the lists, since
-/// Synapse deletes push actions the shadow had listed.
+/// A delta brings the list up to date (list.rs): Synapse deletes push actions
+/// the shadow had listed.
 pub(super) async fn import(services: &Services, source: &Source, report: &mut Report) -> Result {
 	counts::import(services, source, report).await?;
 	stamps::import(services, source).await?;
-	list(services, source, report).await
-}
-
-async fn list(services: &Services, source: &Source, report: &mut Report) -> Result {
-	let mut rows = pin!(source.stream(list_sql(), &[]).await?);
-
-	let mut lookups = Lookups::default();
-	while let Some(row) = rows.try_next().await? {
-		match notified(services, &mut lookups, &row).await {
-			| Ok((user_id, count, notified)) => {
-				services
-					.pusher
-					.import_notification(&user_id, count, &notified);
-				Report::count(&mut report.notifications);
-			},
-			| Err(e) => report.skip(format!(
-				"{}'s notification for {}: {e}",
-				row.get::<_, &str>(0),
-				row.get::<_, &str>(1)
-			)),
-		}
-	}
-
-	Ok(())
+	list::list(services, source, report).await
 }
 
 /// The push actions that notified, of every local user.

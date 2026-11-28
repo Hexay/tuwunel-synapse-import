@@ -1,16 +1,14 @@
 //! Writes for `--import-synapse`, which carries over the unread counts, read
 //! stamps and notification list the live append and receipt paths would have
-//! built up. Each overwrites, so a resumed import can repeat it.
+//! built up. Each overwrites, so a resumed import can repeat it. Also the
+//! reads a delta and the verification need beyond `get_notifications`.
 
-use std::future::ready;
-
-use futures::StreamExt;
+use futures::{Stream, StreamExt};
 use ruma::{EventId, RoomId, UserId};
-use tuwunel_core::implement;
-use tuwunel_database::Json;
+use tuwunel_core::{Result, implement, utils::stream::TryIgnore};
+use tuwunel_database::{Deserialized, Ignore, Interfix, Json};
 
 use super::Notified;
-use crate::rooms::short::ShortRoomId;
 
 /// Sets one unread counter pair: the main timeline's, or a thread's.
 #[implement(super::Service)]
@@ -62,25 +60,33 @@ pub fn import_notification(&self, user_id: &UserId, count: u64, notified: &Notif
 		.put((user_id, count), Json(notified));
 }
 
-/// Removes the user's notifications but those in `kept_room`, so an import
-/// can list Synapse's again without the ones it has since deleted.
+/// The counts the user's notifications are listed at, without reading them.
 #[implement(super::Service)]
-pub async fn remove_imported_notifications(
-	&self,
-	user_id: &UserId,
-	kept_room: Option<ShortRoomId>,
-) {
-	let counts: Vec<u64> = self
-		.get_notifications(user_id, None)
-		.filter_map(|(count, notified)| {
-			ready((Some(notified.sroomid) != kept_room).then_some(count))
-		})
-		.collect()
-		.await;
+pub fn notification_counts<'a>(
+	&'a self,
+	user_id: &'a UserId,
+) -> impl Stream<Item = u64> + Send + 'a {
+	self.db
+		.useridcount_notification
+		.keys_prefix(&(user_id, Interfix))
+		.ignore_err()
+		.map(|(_, count): (Ignore, u64)| count)
+}
 
-	for count in counts {
-		self.db
-			.useridcount_notification
-			.del((user_id, count));
-	}
+/// The user's notification at `count`.
+#[implement(super::Service)]
+pub async fn get_notification(&self, user_id: &UserId, count: u64) -> Result<Notified> {
+	self.db
+		.useridcount_notification
+		.qry(&(user_id, count))
+		.await
+		.deserialized()
+}
+
+/// Removes the user's notification at `count`.
+#[implement(super::Service)]
+pub fn remove_notification(&self, user_id: &UserId, count: u64) {
+	self.db
+		.useridcount_notification
+		.del((user_id, count));
 }
