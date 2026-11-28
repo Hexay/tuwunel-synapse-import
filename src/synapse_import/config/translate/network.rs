@@ -161,11 +161,17 @@ fn discovery(out: &mut Out<'_>) {
 
 /// Synapse's `m.server`: the server name, on port 443 unless it names a port.
 pub(super) fn server_well_known(server_name: &str) -> String {
-	let has_port = server_name
-		.rfind(':')
-		.is_some_and(|colon| server_name.rfind(']').is_none_or(|bracket| colon > bracket));
+	let has_port = server_name.rfind(':').is_some_and(|colon| {
+		server_name
+			.rfind(']')
+			.is_none_or(|bracket| colon > bracket)
+	});
 
-	if has_port { server_name.to_owned() } else { format!("{server_name}:443") }
+	if has_port {
+		server_name.to_owned()
+	} else {
+		format!("{server_name}:443")
+	}
 }
 
 fn federation(out: &mut Out<'_>) {

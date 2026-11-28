@@ -30,9 +30,10 @@ pub(crate) const OUT_OF_BAND: &str =
 
 /// Our users' memberships in rooms this server isn't in that are no longer
 /// an invite or a knock: rejected, withdrawn or retracted.
-const ENDED: &str = "SELECT l.room_id, l.user_id FROM local_current_membership l WHERE \
-                     l.membership NOT IN ('invite', 'knock') AND NOT EXISTS (SELECT 1 FROM \
-                     current_state_events c WHERE c.room_id = l.room_id) ORDER BY 1, 2";
+pub(crate) const ENDED: &str = "SELECT l.room_id, l.user_id FROM local_current_membership l \
+                                WHERE l.membership NOT IN ('invite', 'knock') AND NOT EXISTS \
+                                (SELECT 1 FROM current_state_events c WHERE c.room_id = \
+                                l.room_id) ORDER BY 1, 2";
 
 pub(super) async fn import(services: &Services, source: &Source, report: &mut Report) -> Result {
 	end_stale(services, source, report).await?;

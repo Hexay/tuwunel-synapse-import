@@ -22,7 +22,7 @@ use tuwunel_service::Services;
 use self::workers::Pending;
 pub(crate) use self::{
 	events::{convert, soft_failed, timeline},
-	out_of_band::OUT_OF_BAND,
+	out_of_band::{ENDED, OUT_OF_BAND},
 };
 use super::{
 	Report, marker_present,

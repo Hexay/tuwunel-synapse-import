@@ -158,12 +158,19 @@ async fn rotation_retires_the_stored_key_into_old_verify_keys() -> Result {
 	let db = &fixture.services.db;
 	let server_name = fixture.services.globals.server_name();
 	let same_id = KeyFile::new(&key_line("a_Rfc1", OTHER_SEED));
-	init(db, Some(&same_id.0), Some(server_name)).expect_err("a new key under the old ID is refused");
+	init(db, Some(&same_id.0), Some(server_name))
+		.expect_err("a new key under the old ID is refused");
 
 	let rotated = KeyFile::new(&key_line("b_Rfc2", OTHER_SEED));
 	let (keypair, verify_keys) = init(db, Some(&rotated.0), Some(server_name))?;
 	assert_eq!(keypair.version(), "b_Rfc2");
-	assert_eq!(verify_keys.keys().map(ToString::to_string).collect::<Vec<_>>(), ["ed25519:b_Rfc2"]);
+	assert_eq!(
+		verify_keys
+			.keys()
+			.map(ToString::to_string)
+			.collect::<Vec<_>>(),
+		["ed25519:b_Rfc2"]
+	);
 
 	let stored: ServerSigningKeys = serde_json::from_slice(
 		&db["server_signingkeys"]
@@ -177,7 +184,8 @@ async fn rotation_retires_the_stored_key_into_old_verify_keys() -> Result {
 		.expect("the retired key");
 	assert_eq!(STANDARD_NO_PAD.encode(old.key.as_bytes()), PUBLIC);
 
-	init(db, Some(&file.0), None).expect_err("the retired key is not taken back without rotating");
+	init(db, Some(&file.0), None)
+		.expect_err("the retired key is not taken back without rotating");
 	init(db, Some(&rotated.0), None).expect("the rotated key is now the stored one");
 
 	Ok(())

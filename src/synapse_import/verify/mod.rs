@@ -20,6 +20,7 @@ mod crypto;
 mod events;
 mod keys;
 mod media;
+mod out_of_band;
 mod receipts;
 mod report;
 mod rooms;

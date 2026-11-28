@@ -23,8 +23,8 @@ pub(super) fn retire(
 	if stored.version() == new_version {
 		return Err!(Config(
 			"signing_key_rotate",
-			"signing_key_path holds a different key under the stored key's ID ed25519:{new_version}; \
-			 a rotated key needs a new key ID"
+			"signing_key_path holds a different key under the stored key's ID \
+			 ed25519:{new_version}; a rotated key needs a new key ID"
 		));
 	}
 
@@ -44,7 +44,10 @@ pub(super) fn retire(
 	keys.verify_keys.remove(&key_id);
 	keys.old_verify_keys.insert(
 		key_id,
-		OldVerifyKey::new(MilliSecondsSinceUnixEpoch::now(), Base64::new(stored.public_key().to_vec())),
+		OldVerifyKey::new(
+			MilliSecondsSinceUnixEpoch::now(),
+			Base64::new(stored.public_key().to_vec()),
+		),
 	);
 
 	map.raw_put(server_name.as_str().as_bytes(), Json(&keys));
