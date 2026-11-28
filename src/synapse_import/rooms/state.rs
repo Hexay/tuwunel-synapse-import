@@ -4,6 +4,7 @@
 //! state after each event. A room's groups stay in memory while it's imported:
 //! an entry per group and 16 bytes per `state_groups_state` row.
 
+mod prior;
 mod queries;
 #[cfg(test)]
 mod tests;
@@ -177,7 +178,10 @@ impl StateGroups {
 			.await;
 
 		let prevs = prev_groups(source, pdu).await?;
-		self.choose_before(after, key, event, &prevs)
+		match self.choose_before(after, key, event, &prevs)? {
+			| None => self.member_before(services, pdu, after, key).await,
+			| chosen => Ok(chosen),
+		}
 	}
 
 	fn choose_before(
