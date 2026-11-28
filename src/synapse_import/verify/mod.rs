@@ -59,7 +59,8 @@ pub struct Options {
 
 	/// Only these rooms get the per-room checks (a delta's rooms, see
 	/// `Report::delta_room_ids`); `None` checks every room. Every other domain
-	/// is always checked whole.
+	/// is always checked whole, notifications only in part (see
+	/// notifications.rs).
 	pub rooms: Option<BTreeSet<OwnedRoomId>>,
 }
 

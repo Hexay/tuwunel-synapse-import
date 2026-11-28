@@ -306,7 +306,8 @@ pub struct Args {
 
 	#[cfg(feature = "synapse_import")]
 	/// With --import-delta --import-verify: check only the rooms the delta
-	/// imported into, and every other domain whole, to shorten the cutover.
+	/// imported into, and every other domain whole (other rooms' notifications
+	/// only by event), to shorten the cutover.
 	/// Rooms it didn't enter are left to a full --import-verify-only later.
 	#[arg(long, requires_all = ["import_delta", "import_verify"])]
 	pub import_verify_delta: bool,

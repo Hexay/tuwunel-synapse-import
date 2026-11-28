@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use futures::StreamExt;
 use ruma::{OwnedDeviceId, OwnedRoomAliasId, OwnedUserId, RoomId, UserId};
 use tuwunel_core::Result;
-use tuwunel_service::{Services, rooms::short::ShortRoomId};
+use tuwunel_service::Services;
 
 use super::{Watermark, tagged_rooms};
 use crate::{Report, source::Source};
@@ -27,19 +27,10 @@ pub(super) async fn prune(
 		.collect()
 		.await;
 
-	let admin_room = match services.admin.get_admin_room().await {
-		| Ok(room_id) => services
-			.short
-			.get_shortroomid(&room_id)
-			.await
-			.ok(),
-		| Err(_) => None,
-	};
-
 	for user_id in &users {
 		let kept = devices.get(user_id.as_str());
 		prune_devices(services, user_id, kept, report).await;
-		clear_resent(services, user_id, admin_room).await;
+		clear_resent(services, user_id).await;
 	}
 
 	prune_tags(services, source, watermark, report).await?;
@@ -93,14 +84,9 @@ async fn prune_devices(
 	}
 }
 
-/// Pushers, delayed events, email bindings and the `/notifications` list
-/// (Synapse deletes push actions after a day), which their phases re-add.
-async fn clear_resent(services: &Services, user_id: &UserId, admin_room: Option<ShortRoomId>) {
-	services
-		.pusher
-		.remove_imported_notifications(user_id, admin_room)
-		.await;
-
+/// Pushers, delayed events and email bindings, which their phases re-add.
+/// The `/notifications` list the notifications phase brings up to date itself.
+async fn clear_resent(services: &Services, user_id: &UserId) {
 	let pushkeys: Vec<String> = services
 		.pusher
 		.get_pushkeys(user_id)

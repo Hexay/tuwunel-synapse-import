@@ -172,8 +172,8 @@ message count of its experimental MSC2654, which Tuwunel doesn't keep.
 A delta doesn't carry these changes made after the shadow, and verify
 doesn't flag them: deleted registration tokens, rooms unblocked, and room
 keys deleted from a backup version that still exists. Where they matter,
-repeat them on Tuwunel. (The delta lists every notification again, so ones
-Synapse deleted since the shadow are gone.)
+repeat them on Tuwunel. (The delta brings the notification list up to
+Synapse's, so ones Synapse deleted since the shadow are gone.)
 
 ## For your users
 
