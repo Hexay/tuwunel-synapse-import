@@ -192,7 +192,7 @@ pub async fn import(services: &Services, import: &Import) -> Result<Report> {
 	phase!(
 		services,
 		"synapse_import_notifications",
-		notifications::import(services, &source, r)
+		notifications::import(services, &source, window.as_ref().map(|w| w.since), r)
 	);
 	phase!(
 		services,

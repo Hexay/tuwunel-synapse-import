@@ -24,7 +24,8 @@ use tuwunel_service::{Services, pusher::Notified, rooms::short::ShortRoomId};
 
 use super::{
 	Report,
-	source::{Source, user_id},
+	shadow::Since,
+	source::{Param, Source, user_id},
 };
 use crate::source::Row;
 
@@ -34,24 +35,42 @@ const DEFAULT_NOTIFY: &str = r#"["notify",{"set_tweak":"highlight","value":false
 const DEFAULT_HIGHLIGHT: &str =
 	r#"["notify",{"set_tweak":"sound","value":"default"},{"set_tweak":"highlight"}]"#;
 
-pub(super) async fn import(services: &Services, source: &Source, report: &mut Report) -> Result {
+/// A delta (`since`) lists only notifications of events in its window: the
+/// rest are already listed, and listing one again changes nothing.
+pub(super) async fn import(
+	services: &Services,
+	source: &Source,
+	since: Option<Since>,
+	report: &mut Report,
+) -> Result {
 	counts::import(services, source, report).await?;
 	stamps::import(services, source).await?;
-	list(services, source, report).await
+	list(services, source, since, report).await
 }
 
-async fn list(services: &Services, source: &Source, report: &mut Report) -> Result {
-	let mut rows = pin!(
-		source
-			.stream(
-				"SELECT a.user_id, a.event_id, a.actions, a.highlight, a.profile_tag, \
-				 e.received_ts FROM event_push_actions a JOIN events e USING (event_id) WHERE \
-				 a.notif = 1 AND a.user_id IN (SELECT name FROM users) ORDER BY \
-				 a.stream_ordering",
-				&[],
-			)
-			.await?
+async fn list(
+	services: &Services,
+	source: &Source,
+	since: Option<Since>,
+	report: &mut Report,
+) -> Result {
+	let window = since.map(|since| since.stream());
+	let sql = format!(
+		"SELECT a.user_id, a.event_id, a.actions, a.highlight, a.profile_tag, e.received_ts \
+		 FROM event_push_actions a JOIN events e USING (event_id) WHERE a.notif = 1 AND \
+		 a.user_id IN (SELECT name FROM users) {} ORDER BY a.stream_ordering",
+		if window.is_some() {
+			"AND a.stream_ordering > $1"
+		} else {
+			""
+		}
 	);
+	let params: Vec<&dyn Param> = match &window {
+		| Some(window) => vec![window],
+		| None => Vec::new(),
+	};
+
+	let mut rows = pin!(source.stream(&sql, &params).await?);
 
 	let mut lookups = Lookups::default();
 	while let Some(row) = rows.try_next().await? {

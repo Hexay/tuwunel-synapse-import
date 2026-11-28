@@ -87,6 +87,9 @@ impl Since {
 	}
 
 	pub(crate) fn params(&self) -> [i64; 2] { [self.stream, self.ex_outlier] }
+
+	/// Events past this position, by `stream_ordering` alone.
+	pub(crate) fn stream(&self) -> i64 { self.stream }
 }
 
 /// Whether tuwunel already holds an event as Synapse does: in the timeline
