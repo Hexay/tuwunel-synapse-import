@@ -85,9 +85,9 @@ pub(super) fn parse(conninfo: &str) -> Result<(Config, Verify)> {
 	Ok((config, verify))
 }
 
-/// libpq ignores `sslmode` on Unix sockets; tokio-postgres would still offer
-/// TLS there, and rustls can't name a socket path, so every such connection
-/// failed with a handshake error (matrix-docker-ansible-deploy's default).
+/// libpq ignores `sslmode` on Unix sockets; tokio-postgres would still send
+/// an SSLRequest there under `prefer`, and a socket has no name for rustls to
+/// check (see `tls::MakeRustls::make_tls_connect`).
 fn unix_sockets_only(config: &Config) -> bool {
 	let hosts = config.get_hosts();
 	!hosts.is_empty()
