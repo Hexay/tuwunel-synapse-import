@@ -3,7 +3,9 @@
 
 use std::collections::HashMap;
 
-use super::{Group, State, StateGroups, compress};
+use tuwunel_service::rooms::state_compressor::CompressedState;
+
+use super::{Before, Group, State, StateGroups, compress};
 
 type Delta = Vec<(u64, u64)>;
 
@@ -64,43 +66,87 @@ fn parent_before_refuses_a_wider_delta() {
 	assert_eq!(groups.parent_before(2, 2, 20), None);
 }
 
+/// The group shared with neighbouring events, or the state computed for this
+/// one alone; panics on neither.
+fn chosen(
+	groups: &mut StateGroups,
+	after: i64,
+	key: u64,
+	event: u64,
+	prevs: &[Option<i64>],
+) -> Result<i64, CompressedState> {
+	match groups
+		.choose_before(after, key, event, prevs)
+		.expect("every group is present")
+	{
+		| Some(Before::Group(group)) => Ok(group),
+		| Some(Before::Computed(state)) => Err(state),
+		| None => panic!("the groups determine the state before"),
+	}
+}
+
 #[test]
-fn predecessors_before_restores_what_they_agree_on() {
+fn the_parent_is_taken_when_the_predecessors_agree_with_it() {
 	let mut groups = state_groups([
 		(1, None, vec![(1, 10), (2, 20)]),
 		(2, Some(1), vec![(2, 21)]),
-		(3, Some(1), vec![(3, 30)]),
+		(3, Some(2), vec![(2, 22)]),
 	]);
 
-	let before = groups
-		.predecessors_before(2, 2, &[Some(1), Some(3)])
-		.expect("every group is present");
-
-	assert_eq!(before, Some(compress(&state(&[(1, 10), (2, 20)]))));
+	assert_eq!(chosen(&mut groups, 3, 2, 22, &[Some(2)]), Ok(2));
 }
 
 #[test]
-fn predecessors_before_the_create_event_is_empty() {
+fn a_compressed_parent_is_overruled_by_the_predecessors() {
+	// rust-synapse-compress-state moved 3 from 2 onto 1, keeping its delta.
+	let mut groups = state_groups([
+		(1, None, vec![(1, 10), (2, 20)]),
+		(2, Some(1), vec![(2, 21)]),
+		(3, Some(1), vec![(2, 22)]),
+	]);
+
+	assert_eq!(
+		chosen(&mut groups, 3, 2, 22, &[Some(2)]),
+		Err(compress(&state(&[(1, 10), (2, 21)])))
+	);
+}
+
+#[test]
+fn disagreeing_predecessors_leave_the_parent() {
+	let mut groups = state_groups([
+		(1, None, vec![(1, 10), (2, 20)]),
+		(2, Some(1), vec![(2, 21)]),
+		(3, Some(1), vec![(2, 22)]),
+		(4, Some(1), vec![(2, 23)]),
+	]);
+
+	assert_eq!(chosen(&mut groups, 4, 2, 23, &[Some(2), Some(3)]), Ok(1));
+	assert_eq!(chosen(&mut groups, 4, 2, 23, &[Some(2), None]), Ok(1));
+}
+
+#[test]
+fn without_a_parent_the_predecessors_decide() {
+	let mut groups = state_groups([
+		(1, None, vec![(1, 10), (2, 20)]),
+		(2, Some(1), vec![(2, 21), (3, 30)]),
+		(3, Some(1), vec![(3, 31)]),
+	]);
+
+	assert_eq!(
+		chosen(&mut groups, 2, 2, 21, &[Some(1), Some(3)]),
+		Err(compress(&state(&[(1, 10), (2, 20), (3, 30)])))
+	);
+	assert!(
+		groups
+			.choose_before(2, 2, 21, &[Some(1), None])
+			.expect("every group is present")
+			.is_none()
+	);
+}
+
+#[test]
+fn before_the_create_event_is_empty() {
 	let mut groups = state_groups([(1, None, vec![(1, 10)])]);
 
-	let before = groups
-		.predecessors_before(1, 1, &[])
-		.expect("every group is present");
-
-	assert_eq!(before, Some(compress(&state(&[]))));
-}
-
-#[test]
-fn predecessors_before_gives_up_on_disagreement_or_a_gap() {
-	let mut groups = state_groups([
-		(1, None, vec![(2, 20)]),
-		(2, None, vec![(2, 21)]),
-		(3, None, vec![(2, 22)]),
-	]);
-
-	let disagree = groups.predecessors_before(3, 2, &[Some(1), Some(2)]);
-	let gap = groups.predecessors_before(3, 2, &[Some(1), None]);
-
-	assert_eq!(disagree.expect("every group is present"), None);
-	assert_eq!(gap.expect("every group is present"), None);
+	assert_eq!(chosen(&mut groups, 1, 1, 10, &[]), Err(compress(&state(&[]))));
 }

@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 
+use futures::StreamExt;
 use ruma::{EventId, OwnedRoomId, RoomId};
 use tuwunel_core::{Result, info};
 use tuwunel_service::Services;
@@ -51,7 +52,8 @@ impl Window {
 			)
 			.await?;
 
-		let mut rooms = HashSet::new();
+		let mut rooms = entered(services).await;
+		let reentered = rooms.len();
 		for row in &rows {
 			let Ok(room_id) = <&RoomId>::try_from(row.get::<_, &str>(0)) else {
 				continue;
@@ -63,7 +65,8 @@ impl Window {
 		}
 
 		info!(
-			"Delta: {} events past the shadow's positions, in {} rooms tuwunel lacks some of",
+			"Delta: {} events past the shadow's positions; {} rooms to re-enter, {reentered} of \
+			 them entered by an interrupted delta",
 			rows.len(),
 			rooms.len()
 		);
@@ -71,6 +74,26 @@ impl Window {
 	}
 
 	pub(crate) fn has(&self, room_id: &RoomId) -> bool { self.rooms.contains(room_id) }
+
+	/// Recorded before the room's import, which may append every event of its
+	/// window and stop before resetting its current state and extremities.
+	pub(crate) fn enter(services: &Services, room_id: &RoomId) {
+		crate::stamp(services, &format!("{ENTERED}{room_id}"));
+	}
+}
+
+const ENTERED: &str = "synapse_import_delta_room:";
+
+/// Rooms a delta entered before it stopped: their events may all be held.
+async fn entered(services: &Services) -> HashSet<OwnedRoomId> {
+	services.db["global"]
+		.raw_keys_prefix(ENTERED.as_bytes())
+		.filter_map(async |key| {
+			let room_id = key.ok()?.strip_prefix(ENTERED.as_bytes())?;
+			OwnedRoomId::try_from(std::str::from_utf8(room_id).ok()?).ok()
+		})
+		.collect()
+		.await
 }
 
 impl Since {

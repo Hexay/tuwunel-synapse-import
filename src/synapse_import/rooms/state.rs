@@ -48,6 +48,16 @@ pub(super) enum Before {
 	Computed(CompressedState),
 }
 
+/// What a state event's predecessors' groups hold for its key.
+enum Agreed {
+	/// A predecessor has no group, or they disagree.
+	Unknown,
+
+	/// The same for each; `None` when none has the key, as for the create
+	/// event.
+	On(Option<ShortEventId>),
+}
+
 #[derive(Default)]
 struct Group {
 	parent: Option<i64>,
@@ -135,9 +145,11 @@ impl StateGroups {
 	/// Synapse's groups don't determine it, which would need state resolution.
 	///
 	/// Synapse stores a state event's group as the state before it plus the
-	/// event, so that parent group is the answer. Failing that, as across a
-	/// backfill gap, the event's key is set back to what its predecessors'
-	/// groups agree on.
+	/// event, so that parent group is the answer, unless its predecessors'
+	/// groups agree on another value for the event's key: a state compressor
+	/// (rust-synapse-compress-state) re-parents groups onto older ancestors
+	/// and can leave the same one-entry delta. Where they agree, as across a
+	/// backfill gap, the key is set back to that value.
 	pub(super) async fn before(
 		&mut self,
 		services: &Services,
@@ -164,14 +176,29 @@ impl StateGroups {
 			.get_or_create_shorteventid(pdu.event_id())
 			.await;
 
-		if let Some(parent) = self.parent_before(after, key, event) {
+		let prevs = prev_groups(source, pdu).await?;
+		self.choose_before(after, key, event, &prevs)
+	}
+
+	fn choose_before(
+		&mut self,
+		after: i64,
+		key: ShortStateKey,
+		event: ShortEventId,
+		prevs: &[Option<i64>],
+	) -> Result<Option<Before>> {
+		let parent = self.parent_before(after, key, event);
+		let Agreed::On(value) = self.agreed_before(key, prevs)? else {
+			return Ok(parent.map(Before::Group));
+		};
+
+		if let Some(parent) = parent
+			&& self.state(parent)?.get(&key).copied() == value
+		{
 			return Ok(Some(Before::Group(parent)));
 		}
 
-		let prevs = prev_groups(source, pdu).await?;
-		Ok(self
-			.predecessors_before(after, key, &prevs)?
-			.map(Before::Computed))
+		Ok(Some(Before::Computed(self.with_value(after, key, value)?)))
 	}
 
 	pub(super) fn compressed(&mut self, group: i64) -> Result<CompressedState> {
@@ -186,36 +213,37 @@ impl StateGroups {
 			.and_then(|group| group.parent)
 	}
 
-	/// Group `after` with `key` set back to what every predecessor's group has
-	/// for it; nothing, for the create event. None when a predecessor has no
-	/// group or they disagree.
-	fn predecessors_before(
-		&mut self,
-		after: i64,
-		key: ShortStateKey,
-		prevs: &[Option<i64>],
-	) -> Result<Option<CompressedState>> {
+	fn agreed_before(&mut self, key: ShortStateKey, prevs: &[Option<i64>]) -> Result<Agreed> {
 		let mut prior: Option<Option<ShortEventId>> = None;
 		for &prev in prevs {
 			let Some(group) = prev else {
-				return Ok(None);
+				return Ok(Agreed::Unknown);
 			};
 
 			let value = self.state(group)?.get(&key).copied();
 			if prior.is_some_and(|prior| prior != value) {
-				return Ok(None);
+				return Ok(Agreed::Unknown);
 			}
 
 			prior = Some(value);
 		}
 
-		let mut state = self.state(after)?.clone();
-		match prior.flatten() {
+		Ok(Agreed::On(prior.flatten()))
+	}
+
+	fn with_value(
+		&mut self,
+		group: i64,
+		key: ShortStateKey,
+		value: Option<ShortEventId>,
+	) -> Result<CompressedState> {
+		let mut state = self.state(group)?.clone();
+		match value {
 			| Some(value) => state.insert(key, value),
 			| None => state.remove(&key),
 		};
 
-		Ok(Some(compress(&state)))
+		Ok(compress(&state))
 	}
 
 	fn state(&mut self, group: i64) -> Result<&State> {

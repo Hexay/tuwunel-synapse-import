@@ -35,6 +35,7 @@ pub(super) async fn prune(
 
 	prune_tags(services, source, watermark, report).await?;
 	prune_backups(services, source, report).await?;
+	clear_sso_links(services).await?;
 	prune_aliases(services, source, report).await
 }
 
@@ -147,16 +148,22 @@ async fn prune_tags(
 	Ok(())
 }
 
-/// Synapse keeps a deleted backup version's row, marked.
+/// Every backup version goes, and the backups phase recreates the live ones
+/// with their current auth data and keys: keys deleted inside a version and a
+/// re-signed version leave no other trace. Synapse keeps a deleted version's
+/// row, marked; only those are reported.
 async fn prune_backups(services: &Services, source: &Source, report: &mut Report) -> Result {
-	let deleted = synapse_pairs(
-		source,
-		"SELECT user_id, CAST(version AS TEXT) FROM e2e_room_keys_versions WHERE deleted <> 0",
-	)
-	.await?;
+	let rows = source
+		.rows(
+			"SELECT user_id, CAST(version AS TEXT), deleted <> 0 FROM e2e_room_keys_versions",
+			&[],
+		)
+		.await?;
 
-	for (user_id, version) in &deleted {
-		let Ok(user_id) = <&UserId>::try_from(user_id.as_str()) else {
+	for row in &rows {
+		let (user_id, version, deleted): (&str, &str, bool) =
+			(row.get(0), row.get(1), row.get(2));
+		let Ok(user_id) = <&UserId>::try_from(user_id) else {
 			continue;
 		};
 
@@ -164,17 +171,40 @@ async fn prune_backups(services: &Services, source: &Source, report: &mut Report
 			.key_backups
 			.get_backup(user_id, version)
 			.await
-			.is_ok()
+			.is_err()
 		{
-			services
-				.key_backups
-				.delete_backup(user_id, version)
-				.await;
+			continue;
+		}
 
+		services
+			.key_backups
+			.delete_backup(user_id, version)
+			.await;
+
+		if deleted {
 			report
 				.pruned
 				.push(format!("{user_id} key backup {version}"));
 		}
+	}
+
+	Ok(())
+}
+
+/// Identity provider links, which the sso phase adopts again from Synapse's:
+/// a link removed or moved to another user since leaves no other trace. A
+/// shadow database has served no logins, so every session is the import's.
+async fn clear_sso_links(services: &Services) -> Result {
+	let sessions: Vec<String> = services
+		.oauth
+		.sessions
+		.stream()
+		.filter_map(async |session| session.sess_id)
+		.collect()
+		.await;
+
+	for sess_id in &sessions {
+		services.oauth.sessions.delete(sess_id).await?;
 	}
 
 	Ok(())

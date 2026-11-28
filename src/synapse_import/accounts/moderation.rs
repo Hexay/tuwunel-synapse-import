@@ -34,7 +34,7 @@ impl Restrictions {
 }
 
 /// Synapse doesn't record who locked or suspended a user, so the server user
-/// stands in.
+/// stands in. A restriction Synapse lifted since an earlier run is cleared.
 pub(super) fn import(
 	services: &Services,
 	user_id: &UserId,
@@ -46,11 +46,15 @@ pub(super) fn import(
 	if locked {
 		services.users.set_locked(user_id, by);
 		Report::count(&mut report.locked);
+	} else {
+		services.users.clear_locked(user_id);
 	}
 
 	if suspended {
 		services.users.set_suspended(user_id, by);
 		Report::count(&mut report.suspended);
+	} else {
+		services.users.clear_suspended(user_id);
 	}
 
 	if restrictions.shadow_banned && !restrictions.suspended {

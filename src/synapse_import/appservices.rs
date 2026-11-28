@@ -3,8 +3,9 @@
 //! Each file is stored as written, so tuwunel also enforces Synapse's
 //! `ip_range_whitelist`.
 
-use std::path::Path;
+use std::{collections::HashSet, path::Path};
 
+use futures::{StreamExt, future};
 use ruma::api::appservice::Registration;
 use serde_yaml::Value;
 use tuwunel_core::{Result, err};
@@ -17,41 +18,61 @@ use super::{Report, config::SynapseConfig};
 const UNSTABLE_EPHEMERAL: &str = "de.sorunome.msc2409.push_ephemeral";
 const EPHEMERAL: &str = "receive_ephemeral";
 
+/// Each file replaces what an earlier run (a shadow, a resumed phase)
+/// registered under its ID, so rotated tokens and changed whitelists apply. A
+/// registration no file registers now is removed, as one that fails to load
+/// is, rather than keep working with what may be a revoked token.
 pub(super) async fn import(
 	services: &Services,
 	config: &SynapseConfig,
 	report: &mut Report,
 ) -> Result {
+	let mut registered = HashSet::new();
 	for file in &config.app_service_config_files {
 		match register(services, file).await {
-			| Ok(()) => Report::count(&mut report.appservices),
+			| Ok(id) => {
+				registered.insert(id);
+				Report::count(&mut report.appservices);
+			},
 			| Err(e) => report.skip(format!("appservice {}: {e}", file.display())),
 		}
+	}
+
+	let stale: Vec<String> = services
+		.appservice
+		.iter_db_ids()
+		.filter_map(async |registration| {
+			registration
+				.ok()
+				.map(|registration| registration.id)
+		})
+		.filter(|id| future::ready(!registered.contains(id)))
+		.collect()
+		.await;
+
+	for id in &stale {
+		services
+			.appservice
+			.unregister_appservice(id)
+			.await?;
+		report.pruned.push(format!("appservice {id}"));
 	}
 
 	Ok(())
 }
 
-async fn register(services: &Services, file: &Path) -> Result {
+async fn register(services: &Services, file: &Path) -> Result<String> {
 	let contents = std::fs::read_to_string(file).map_err(|e| err!("cannot read it: {e}"))?;
 	let yaml = stable_keys(&contents).map_err(|e| err!("cannot parse it: {e}"))?;
 	let registration: Registration =
 		serde_yaml::from_str(&yaml).map_err(|e| err!("cannot parse it: {e}"))?;
 
-	// Already registered by a run that stopped partway through this phase.
-	if services
-		.appservice
-		.get_db_registration(&registration.id)
-		.await
-		.is_ok()
-	{
-		return Ok(());
-	}
-
 	services
 		.appservice
 		.register_appservice_yaml(&yaml)
-		.await
+		.await?;
+
+	Ok(registration.id)
 }
 
 /// The registration with Synapse's unstable keys under their stable names.

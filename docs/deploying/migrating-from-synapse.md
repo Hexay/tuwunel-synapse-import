@@ -87,9 +87,11 @@ runs in, as Synapse reads them from its own working directory.
 
 Appservice registrations are stored as written. Tuwunel honours their
 `ip_range_whitelist`: from any other address the `as_token` is unknown, as in
-Synapse. It reads the client's address as its `ip_source` setting says; behind
-a reverse proxy, set `ip_source` so a client can't claim an allowed address in
-a forwarding header. The unstable `de.sorunome.msc2409.push_ephemeral` key of
+Synapse. The address is the connection's own unless `ip_source` names a
+header, and a header is read only as `ip_source` says, whatever the peer, so a
+client can't claim an allowed address in it. Behind a reverse proxy, set
+`ip_source` to the header the proxy appends (for nginx,
+`rightmost_x_forwarded_for`), as Synapse needs `x_forwarded`. The unstable `de.sorunome.msc2409.push_ephemeral` key of
 older bridges counts as `receive_ephemeral`, so they keep getting typing,
 receipts and presence.
 
@@ -158,8 +160,14 @@ cutover, stop Synapse and run the same command with `--import-delta` in place
 of `--import-shadow`. The delta imports only the events Tuwunel doesn't hold
 yet, plus rooms created since, and applies everything else Synapse changed in
 the meantime: new and removed devices, logins and logouts, claimed keys,
-delivered to-device messages, tags, aliases, directory listings, media and
-account data. If it stops partway, run it again. The delta refuses, before it
+delivered to-device messages, deactivations, admin rights, locks and
+suspensions, passwords, profiles, push rules, key backups, SSO links,
+appservice registrations, rejected invites, tags, aliases, directory listings,
+media and account data. If it stops partway, run it again; a shadow that
+stopped partway is finished either by `--import-shadow --import-resume` while
+Synapse runs, or by the delta. A SQLite Synapse can't be shadow-imported while
+it runs: shadow-import a `.backup` copy, then run the delta on the real file.
+The delta refuses, before it
 writes anything, when it can't carry a change over. That happens if a room
 was deleted or purged, a user was erased, or Synapse backfilled older history
 since the shadow. Import into a new database then. A shadow run also counts

@@ -101,7 +101,8 @@ macro_rules! phase {
 	($services:expr, $marker:literal, $run:expr) => {
 		if !marker_present($services, $marker) {
 			info!("Importing {}", $marker.trim_start_matches("synapse_import_"));
-			$run.await?;
+			// Boxed, or every phase's future is inlined into import's stack frame.
+			Box::pin($run).await?;
 			stamp($services, $marker);
 		}
 	};
@@ -122,6 +123,7 @@ pub async fn import(services: &Services, import: &Import) -> Result<Report> {
 	}
 
 	shadow::check_mode(services, import)?;
+	shadow::check_source(&source, import).await?;
 	let resuming = marker_present(services, STARTED_MARKER);
 	if resuming && !import.resume && !import.delta {
 		return Err!(
@@ -130,7 +132,7 @@ pub async fn import(services: &Services, import: &Import) -> Result<Report> {
 		);
 	}
 
-	// A shadow reads a live Synapse, from one consistent snapshot as a dry run does.
+	// A shadow reads a live Synapse, from one consistent snapshot as a dry run does; not SQLite's.
 	let live_ok = import.dry_run || import.shadow;
 	let warnings = preflight::check(services, &config, &source, mas, resuming, live_ok).await?;
 	stamp(services, STARTED_MARKER);

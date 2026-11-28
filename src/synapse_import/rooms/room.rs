@@ -14,7 +14,11 @@ use tuwunel_service::{
 };
 
 use super::{
-	super::{Report, failpoint, shadow::Since, source::Source},
+	super::{
+		Report, failpoint,
+		shadow::{Since, held},
+		source::Source,
+	},
 	event_state::EventStates,
 	events::{self, Placement, imported},
 	redactions,
@@ -41,7 +45,12 @@ pub(super) async fn import(
 	let mut states = EventStates::new(StateGroups::load(services, source, room_id).await?);
 	let state_lock = services.state.mutex.lock(room_id).await;
 
-	append_timeline(services, source, room_id, since, &mut states, &state_lock, report).await?;
+	let appended =
+		append_timeline(services, source, room_id, since, &mut states, &state_lock, report)
+			.await?;
+	if since.is_some() && appended > 0 {
+		failpoint::reached("delta_room_appended", 1).await;
+	}
 
 	let state = set_current_state(services, source, room_id, &state_lock).await?;
 	let extremities =
@@ -74,7 +83,7 @@ async fn append_timeline(
 	states: &mut EventStates,
 	state_lock: &RoomMutexGuard,
 	report: &mut Report,
-) -> Result {
+) -> Result<usize> {
 	let mut timeline = pin!(events::timeline(source, room_id, since).await?);
 	let mut appended: usize = 0;
 	while let Some(placement) = timeline.try_next().await? {
@@ -159,7 +168,7 @@ async fn append_timeline(
 		failpoint::reached("room_events", appended).await;
 	}
 
-	Ok(())
+	Ok(appended)
 }
 
 /// Synapse's current state, installed as the room's, with membership caches
@@ -226,7 +235,8 @@ async fn set_current_state(
 }
 
 /// Returns how many extremities named an event not imported: new events can't
-/// build on one Tuwunel doesn't have.
+/// build on one Tuwunel doesn't have. A delta's `skipped` covers only its
+/// window, so an extremity an earlier run left out is looked up too.
 async fn set_forward_extremities(
 	services: &Services,
 	source: &Source,
@@ -240,10 +250,14 @@ async fn set_forward_extremities(
 		])
 		.await?;
 
-	let extremities: Vec<&EventId> = rows
-		.iter()
-		.filter_map(|row| imported(row.get(0), skipped))
-		.collect();
+	let mut extremities: Vec<&EventId> = Vec::with_capacity(rows.len());
+	for row in &rows {
+		if let Some(event_id) = imported(row.get(0), skipped)
+			&& held(services, event_id.as_str(), true).await
+		{
+			extremities.push(event_id);
+		}
+	}
 
 	services
 		.state

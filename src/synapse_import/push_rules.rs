@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use futures::{StreamExt, future};
 use ruma::{
 	OwnedUserId, UserId,
 	events::{
@@ -83,6 +84,7 @@ pub(super) async fn import(services: &Services, source: &Source, report: &mut Re
 		}
 	}
 
+	reset_others(services, &mut rulesets).await;
 	for (user_id, ruleset) in rulesets {
 		if !services.users.is_active(&user_id).await {
 			continue;
@@ -93,6 +95,30 @@ pub(super) async fn import(services: &Services, source: &Source, report: &mut Re
 	}
 
 	Ok(())
+}
+
+/// Users without a row left, whose rules an earlier run (a shadow) stored, go
+/// back to the server's defaults: Synapse deletes the rows of removed rules.
+async fn reset_others(services: &Services, rulesets: &mut BTreeMap<OwnedUserId, Ruleset>) {
+	let kind = GlobalAccountDataEventType::PushRules.to_string();
+	let users: Vec<OwnedUserId> = services
+		.users
+		.list_local_users()
+		.filter(|user_id| future::ready(!rulesets.contains_key(*user_id)))
+		.map(ToOwned::to_owned)
+		.collect()
+		.await;
+
+	for user_id in users {
+		if services
+			.account_data
+			.get_raw(None, &user_id, &kind)
+			.await
+			.is_ok()
+		{
+			ruleset(rulesets, &user_id);
+		}
+	}
 }
 
 async fn store(services: &Services, user_id: &UserId, ruleset: Ruleset) -> Result {

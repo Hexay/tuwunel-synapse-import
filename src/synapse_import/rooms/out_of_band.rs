@@ -4,7 +4,7 @@
 //! membership in `local_current_membership`; no current state covers them.
 
 use ruma::{
-	EventId, OwnedRoomId, OwnedServerName,
+	EventId, OwnedRoomId, OwnedServerName, RoomId,
 	events::{
 		AnyStrippedStateEvent,
 		room::member::{MembershipState, RoomMemberEventContent},
@@ -28,7 +28,14 @@ pub(crate) const OUT_OF_BAND: &str =
 	 ('invite', 'knock') AND NOT EXISTS (SELECT 1 FROM current_state_events c WHERE c.event_id \
 	 = l.event_id) ORDER BY 1, 2";
 
+/// Our users' memberships in rooms this server isn't in that are no longer
+/// an invite or a knock: rejected, withdrawn or retracted.
+const ENDED: &str = "SELECT l.room_id, l.user_id FROM local_current_membership l WHERE \
+                     l.membership NOT IN ('invite', 'knock') AND NOT EXISTS (SELECT 1 FROM \
+                     current_state_events c WHERE c.room_id = l.room_id) ORDER BY 1, 2";
+
 pub(super) async fn import(services: &Services, source: &Source, report: &mut Report) -> Result {
+	end_stale(services, source, report).await?;
 	for row in source.rows(OUT_OF_BAND, &[]).await? {
 		let what = format!(
 			"{} of {} to {}",
@@ -96,6 +103,53 @@ async fn import_one(services: &Services, row: &Row) -> Result {
 			count: PduCount::Normal(*count),
 		})
 		.await
+}
+
+/// An invite or knock an earlier run (a shadow) imported that has since ended
+/// in Synapse: no room state covers it, so only this resets it.
+async fn end_stale(services: &Services, source: &Source, report: &mut Report) -> Result {
+	for row in source.rows(ENDED, &[]).await? {
+		let (Ok(room_id), Ok(user_id)) =
+			(<&RoomId>::try_from(row.get::<_, &str>(0)), user_id(&row, 1))
+		else {
+			continue;
+		};
+
+		if !services
+			.state_cache
+			.is_invited(&user_id, room_id)
+			.await
+			&& !services
+				.state_cache
+				.is_knocked(&user_id, room_id)
+				.await
+		{
+			continue;
+		}
+
+		let count = services.globals.next_count();
+		services
+			.state_cache
+			.update_membership(MembershipUpdate {
+				room_id,
+				user_id: &user_id,
+				membership_event: RoomMemberEventContent::new(MembershipState::Leave),
+				sender: &user_id,
+				last_state: None,
+				invite_event: None,
+				invite_via: None,
+				update_joined_count: true,
+				replaced_join: None,
+				count: PduCount::Normal(*count),
+			})
+			.await?;
+
+		report
+			.pruned
+			.push(format!("{user_id} invite or knock in {room_id}"));
+	}
+
+	Ok(())
 }
 
 /// The stripped form clients are shown: Synapse may hold full PDUs here

@@ -98,28 +98,23 @@ impl Rollback {
 			 stopped.\nBEGIN;\n",
 		);
 
-		for key in &self.claimed_one_time_keys {
-			_ = writeln!(
-				sql,
-				"DELETE FROM e2e_one_time_keys_json WHERE user_id = {} AND device_id = {} AND \
-				 algorithm = {} AND key_id = {};",
-				quote(key.user_id.as_str()),
-				quote(key.device_id.as_str()),
-				quote(&key.algorithm),
-				quote(&key.key_id),
-			);
-		}
+		let statements = [
+			("DELETE FROM e2e_one_time_keys_json", &self.claimed_one_time_keys),
+			("UPDATE e2e_fallback_keys_json SET used = TRUE", &self.used_fallback_keys),
+		];
 
-		for key in &self.used_fallback_keys {
-			_ = writeln!(
-				sql,
-				"UPDATE e2e_fallback_keys_json SET used = TRUE WHERE user_id = {} AND device_id \
-				 = {} AND algorithm = {} AND key_id = {};",
-				quote(key.user_id.as_str()),
-				quote(key.device_id.as_str()),
-				quote(&key.algorithm),
-				quote(&key.key_id),
-			);
+		for (statement, keys) in statements {
+			for key in keys {
+				_ = match key_condition(key) {
+					| Some(condition) => writeln!(sql, "{statement} WHERE {condition};"),
+					| None => writeln!(
+						sql,
+						"-- left out: a key of {} whose IDs hold a backslash; see the JSON \
+						 report",
+						key.user_id
+					),
+				};
+			}
 		}
 
 		sql.push_str("COMMIT;\n");
@@ -127,8 +122,22 @@ impl Rollback {
 	}
 }
 
-/// A SQL string literal; device IDs are client-chosen.
-fn quote(value: &str) -> String { format!("'{}'", value.replace('\'', "''")) }
+fn key_condition(key: &Key) -> Option<String> {
+	Some(format!(
+		"user_id = {} AND device_id = {} AND algorithm = {} AND key_id = {}",
+		quote(key.user_id.as_str())?,
+		quote(key.device_id.as_str())?,
+		quote(&key.algorithm)?,
+		quote(&key.key_id)?,
+	))
+}
+
+/// A SQL string literal; device IDs are client-chosen. None for a backslash,
+/// an escape on PostgreSQL with `standard_conforming_strings` off, and a plain
+/// character elsewhere: no one literal means the same on both.
+fn quote(value: &str) -> Option<String> {
+	(!value.contains('\\')).then(|| format!("'{}'", value.replace('\'', "''")))
+}
 
 #[cfg(test)]
 mod tests {
@@ -137,8 +146,26 @@ mod tests {
 	use super::{Key, Rollback, quote};
 
 	#[test]
-	fn quotes_are_doubled() {
-		assert_eq!(quote("it's"), "'it''s'");
+	fn quotes_are_doubled_and_backslashes_refused() {
+		assert_eq!(quote("it's").as_deref(), Some("'it''s'"));
+		assert_eq!(quote("x\\'; DELETE FROM users; --"), None);
+	}
+
+	#[test]
+	fn a_key_with_a_backslash_is_left_out_of_the_sql() {
+		let rollback = Rollback {
+			claimed_one_time_keys: vec![Key {
+				user_id: owned_user_id!("@a:example.com"),
+				device_id: owned_device_id!("x\\'; DELETE FROM users; --"),
+				algorithm: "signed_curve25519".to_owned(),
+				key_id: "AAAAAQ".to_owned(),
+			}],
+			..Rollback::default()
+		};
+
+		let sql = rollback.sql();
+		assert!(!sql.contains("DELETE FROM users"), "{sql}");
+		assert!(sql.contains("-- left out: a key of @a:example.com"), "{sql}");
 	}
 
 	#[test]

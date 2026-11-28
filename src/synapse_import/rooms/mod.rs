@@ -32,7 +32,8 @@ use super::{
 use crate::source::Row;
 
 /// A delta (`window`) re-enters a room imported before only for the events
-/// the window finds missing, and resets each room's directory listing.
+/// the window finds missing, and sets each room's directory listing to
+/// Synapse's, whether or not it re-enters the room.
 pub(super) async fn import(
 	services: &Services,
 	source: &Source,
@@ -73,10 +74,19 @@ pub(super) async fn import(
 		let since = match (marker_present(services, &marker(&room_id)), window) {
 			| (false, _) => None,
 			| (true, Some(window)) if window.has(&room_id) => {
+				Window::enter(services, &room_id);
 				Report::count(&mut report.delta_rooms);
 				Some(window.since)
 			},
-			| (true, _) => continue,
+			| (true, _) => {
+				// Publishing a room sends no event, so it needn't be in the window.
+				if public {
+					services.directory.set_public(&room_id, None);
+					Report::count(&mut report.public_rooms);
+				}
+
+				continue;
+			},
 		};
 
 		match room_version(row.get(1)) {
@@ -118,7 +128,7 @@ async fn import_aliases(services: &Services, source: &Source, report: &mut Repor
 		.await?;
 
 	for row in rows {
-		match import_alias(services, &row) {
+		match import_alias(services, &row).await {
 			| Ok(()) => Report::count(&mut report.aliases),
 			| Err(e) => report.skip(format!("alias {}: {e}", row.get::<_, &str>(0))),
 		}
@@ -128,8 +138,10 @@ async fn import_aliases(services: &Services, source: &Source, report: &mut Repor
 }
 
 /// An alias without a recorded creator is the server's. A Synapse room
-/// holding tuwunel's own admin alias is refused here.
-fn import_alias(services: &Services, row: &Row) -> Result {
+/// holding tuwunel's own admin alias is refused here. Each set adds a row to
+/// the room's alias list, so an alias already there is left as it is, and one
+/// Synapse moved since an earlier run leaves its old room's list first.
+async fn import_alias(services: &Services, row: &Row) -> Result {
 	let alias = OwnedRoomAliasId::try_from(row.get::<_, &str>(0)).map_err(|e| err!("{e}"))?;
 	let room_id = OwnedRoomId::try_from(row.get::<_, &str>(1)).map_err(|e| err!("{e}"))?;
 	let creator = match row.get::<_, Option<&str>>(2) {
@@ -139,6 +151,14 @@ fn import_alias(services: &Services, row: &Row) -> Result {
 
 	if alias == services.admin.admin_alias {
 		return Err(err!("it is tuwunel's admin room alias"));
+	}
+
+	match services.alias.resolve_local_alias(&alias).await {
+		| Ok(current) if current == room_id => return Ok(()),
+		| Ok(_) => {
+			services.alias.remove_alias(&alias).await?;
+		},
+		| Err(_) => {},
 	}
 
 	services

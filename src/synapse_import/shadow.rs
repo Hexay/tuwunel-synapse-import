@@ -20,7 +20,11 @@ use tuwunel_core::{Err, Result, err, info};
 use tuwunel_service::Services;
 
 pub(super) use self::window::{Since, Window, held};
-use super::{Import, Report, marker_present, source::Source, stamp};
+use super::{
+	Import, Report, STARTED_MARKER, marker_present,
+	source::{Dialect, Source},
+	stamp,
+};
 
 /// Stamped in place of the finished marker once a shadow import completes.
 const SHADOW_MARKER: &str = "synapse_import_shadow";
@@ -44,32 +48,91 @@ pub(super) struct Watermark {
 	pub(super) tagged: BTreeSet<(String, String)>,
 }
 
-pub(super) fn shadowed(services: &Services) -> bool { marker_present(services, SHADOW_MARKER) }
+/// What a database holds of the shadow workflow.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Held {
+	Nothing,
+	/// A plain import that stopped partway.
+	Plain,
+	/// A shadow import, stopped partway or finished.
+	Shadow {
+		finished: bool,
+	},
+}
 
 /// Refuses a combination of database and flags the shadow workflow doesn't
-/// allow, before anything is read from Synapse.
+/// allow, before anything is read from Synapse. The watermark is written
+/// first, so it marks a shadow that stopped partway too.
 pub(super) fn check_mode(services: &Services, import: &Import) -> Result {
-	match (shadowed(services), import.delta) {
-		| (false, true) => Err!(
-			"--import-delta brings an --import-shadow database up to date; this database holds \
-			 no shadow import"
-		),
-		| (true, false) => Err!(
-			"This database holds a shadow import: stop Synapse, then run --import-delta to \
-			 finish it"
-		),
-		| _ => Ok(()),
+	let held = if marker_present(services, WATERMARK) {
+		Held::Shadow {
+			finished: marker_present(services, SHADOW_MARKER),
+		}
+	} else if marker_present(services, STARTED_MARKER) {
+		Held::Plain
+	} else {
+		Held::Nothing
+	};
+
+	match mode_refusal(held, import.shadow, import.delta) {
+		| Some(refusal) => Err!("{refusal}"),
+		| None => Ok(()),
 	}
 }
 
-/// Records the snapshot's stream positions, once: a resumed shadow keeps the
-/// first run's, the oldest its phases may have read.
-pub(super) async fn record(services: &Services, source: &Source) -> Result {
-	if services.db["global"]
-		.get_blocking(WATERMARK.as_bytes())
-		.is_ok()
-	{
+fn mode_refusal(held: Held, shadow: bool, delta: bool) -> Option<&'static str> {
+	match (held, shadow, delta) {
+		| (Held::Shadow { .. }, false, true)
+		| (Held::Nothing | Held::Plain, false, false)
+		| (Held::Shadow { finished: false } | Held::Nothing, true, false) => None,
+		| (Held::Nothing | Held::Plain, _, true) => Some(
+			"--import-delta brings an --import-shadow database up to date; this database holds \
+			 no shadow import",
+		),
+		| (Held::Shadow { finished: true }, _, false) => Some(
+			"This database holds a shadow import: stop Synapse, then run --import-delta to \
+			 finish it",
+		),
+		| (Held::Shadow { finished: false }, false, false) => Some(
+			"A shadow import into this database stopped partway: while Synapse still serves, \
+			 run --import-shadow --import-resume; or stop Synapse and run --import-delta",
+		),
+		| (Held::Plain, true, false) => Some(
+			"A plain import into this database stopped partway, from a stopped Synapse; resume \
+			 it with --import-resume, or shadow-import into a new database",
+		),
+		| (_, true, true) => Some("--import-shadow and --import-delta are separate runs"),
+	}
+}
+
+/// SQLite is read as an immutable file, which a running Synapse's is not:
+/// commits still in its `-wal` are missed, and a checkpoint mid-import mixes
+/// two points in time.
+pub(super) async fn check_source(source: &Source, import: &Import) -> Result {
+	if !import.shadow || source.dialect() != Dialect::Sqlite {
 		return Ok(());
+	}
+
+	if let Some(clients) = source.other_clients().await? {
+		return Err!(
+			"--import-shadow can't read a running SQLite Synapse ({clients}). Shadow-import a \
+			 copy instead (sqlite3 homeserver.db \".backup copy.db\"), then run --import-delta \
+			 on the real file once Synapse is stopped"
+		);
+	}
+
+	Ok(())
+}
+
+/// Records the snapshot's stream positions, once: a resumed shadow keeps the
+/// first run's, the oldest its phases may have read. Tagged rooms are added
+/// to on every run, since each run's userdata phase may import more.
+pub(super) async fn record(services: &Services, source: &Source) -> Result {
+	if let Ok(mut watermark) = watermark(services) {
+		watermark
+			.tagged
+			.extend(tagged_rooms(source).await?);
+		return store(services, &watermark);
 	}
 
 	let events = source
@@ -93,7 +156,11 @@ pub(super) async fn record(services: &Services, source: &Source) -> Result {
 	};
 
 	info!(?watermark, "Shadow import: recorded Synapse's stream positions");
-	let json = serde_json::to_vec(&watermark)?;
+	store(services, &watermark)
+}
+
+fn store(services: &Services, watermark: &Watermark) -> Result {
+	let json = serde_json::to_vec(watermark)?;
 	services.db["global"].insert(WATERMARK.as_bytes(), json);
 	Ok(())
 }
@@ -170,5 +237,38 @@ async fn clear_phase_markers(services: &Services) {
 		{
 			global.remove(&key);
 		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::{Held, mode_refusal};
+
+	const STOPPED: Held = Held::Shadow { finished: false };
+	const FINISHED: Held = Held::Shadow { finished: true };
+
+	#[test]
+	fn a_stopped_shadow_continues_as_a_shadow_or_a_delta_only() {
+		assert_eq!(mode_refusal(STOPPED, true, false), None);
+		assert_eq!(mode_refusal(STOPPED, false, true), None);
+		let plain = mode_refusal(STOPPED, false, false).expect("a plain run is refused");
+		assert!(plain.contains("stopped partway"), "{plain}");
+	}
+
+	#[test]
+	fn a_finished_shadow_takes_only_a_delta() {
+		assert_eq!(mode_refusal(FINISHED, false, true), None);
+		assert!(mode_refusal(FINISHED, false, false).is_some());
+		assert!(mode_refusal(FINISHED, true, false).is_some());
+	}
+
+	#[test]
+	fn a_delta_needs_a_shadow_and_a_shadow_a_new_database() {
+		assert!(mode_refusal(Held::Nothing, false, true).is_some());
+		assert!(mode_refusal(Held::Plain, false, true).is_some());
+		assert!(mode_refusal(Held::Plain, true, false).is_some());
+		assert_eq!(mode_refusal(Held::Nothing, true, false), None);
+		assert_eq!(mode_refusal(Held::Nothing, false, false), None);
+		assert_eq!(mode_refusal(Held::Plain, false, false), None);
 	}
 }
