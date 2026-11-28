@@ -8,7 +8,8 @@ Measured on a 16-core test machine shared with other work (load 50 to 70),
 against PostgreSQL on the same machine. Wall times varied 15 to 30% between
 identical runs.
 
-Release build (`release-debuginfo` profile), plain import:
+Release build (`release-debuginfo` profile) of an earlier version, plain
+import:
 
 | Synapse database | Events | Rooms | Import | Peak memory | `--import-verify-only` |
 |---|---|---|---|---|---|
@@ -30,13 +31,15 @@ on the 1.0 GB database the full import took 9 s, the delta with
 and a full `--import-verify-only` 3 s. The delta was not
 measured on the 2.6 GB database, on SQLite, or with MAS.
 
-Later measurements (same machine, a quieter hour, release build with the
-allocator trimmed during big rooms; four room workers):
+The current build trims the allocator during big rooms, which halves the
+peak on the 2.6 GB database. Measured with it (same machine, a quieter hour,
+release optimisation with line-table debug info only, four room workers; the
+test databases were rebuilt, so event counts differ slightly between runs):
 
 | Synapse database | Events | Import | Peak memory | `--import-verify-only` |
 |---|---|---|---|---|
-| 1.0 GB | 34,035 | 5 to 6 s | 310 to 350 MiB | |
-| 2.6 GB (as above) | 303,047 | 102 s | 2.4 GB | |
+| 1.0 GB | 34,035 to 34,137 | 5 to 8 s | 310 to 350 MiB | |
+| 2.6 GB (as above) | 303,047 to 303,149 | 85 to 102 s | 2.4 to 2.5 GB | |
 | 4.7 GB, one room of 20,000 members and 800,000 messages, 5,000 rooms | 987,047 | 279 to 370 s | 3.1 GB | 39 s, 1.6 GB |
 
 From 2.6 to 4.7 GB each added event cost 0.26 to 0.39 ms (0.36 ms from 1.0

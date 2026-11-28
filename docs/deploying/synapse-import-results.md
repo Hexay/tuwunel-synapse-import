@@ -23,7 +23,8 @@ token or event left by a shadow import shows as a mismatch):
 - each room's version and directory listing; its whole timeline, in the
   order clients page it; its current state, entry by entry; its joined,
   invited and knocking members, including invites from other servers to rooms
-  this server isn't in, and its users' knocks on them; and its forward
+  this server isn't in, and its users' knocks on them (an invite or knock
+  that ended on Synapse must not be pending on Tuwunel); and its forward
   extremities;
 - in depth, for a sample of each room's events: the stored event against
   Synapse's (or its redaction, where Synapse has a redaction for it or the
@@ -63,7 +64,9 @@ import reports as not imported (a malformed row, an event Tuwunel can't
 store, a quarantined file) are excused rather than counted missing. Every
 mismatch is listed with what it concerns, and any mismatch makes the run
 exit with an error. Events signed by a server whose key neither database
-holds are counted as unverifiable.
+holds are counted as unverifiable. The import, verify and rollback reports
+name users, devices and rooms, so they are written readable by their owner
+only (mode 0600).
 
 ## Checking Tuwunel's own database
 
@@ -90,7 +93,8 @@ hadn't sent yet (MatrixRTC leave events, mostly) keep their IDs and due times:
 one already overdue is sent when Tuwunel starts. Devices keep the time and
 address Synapse last saw them at. A session caught mid-refresh (Synapse
 issued new tokens the client never used) keeps both generations, as Synapse
-did: the replaced refresh token still refreshes, until the new one does.
+did: the replaced refresh token still refreshes until the client uses an
+access token of the new generation, and is refused after that.
 
 The report lists each of these it finds:
 
@@ -166,9 +170,10 @@ Unread counts come across as Synapse last computed them, but not the unread
 message count of its experimental MSC2654, which Tuwunel doesn't keep.
 
 A delta doesn't carry these changes made after the shadow, and verify
-doesn't flag them: notifications Synapse dropped once read, deleted
-registration tokens, rooms unblocked, and room keys deleted from a backup
-version that still exists. Where they matter, repeat them on Tuwunel.
+doesn't flag them: deleted registration tokens, rooms unblocked, and room
+keys deleted from a backup version that still exists. Where they matter,
+repeat them on Tuwunel. (The delta lists every notification again, so ones
+Synapse deleted since the shadow are gone.)
 
 ## For your users
 

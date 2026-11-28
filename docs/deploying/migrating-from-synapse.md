@@ -37,7 +37,7 @@ This page is the runbook. The details live beside it:
   (a separate project) moves accounts over the client-server API with each
   user's token instead.
 - A new, empty Tuwunel database, and memory for the largest room: a 2.6 GB
-  Synapse database peaked at 3.9 GB (see
+  Synapse database peaked at about 2.5 GB in a release build (see
   [measured times](synapse-import-planning.md#measured-times)).
 
 ## Choosing a path
@@ -61,7 +61,10 @@ tuwunel --import-synapse homeserver.yaml --translate-synapse-config tuwunel.toml
 Pass `--import-synapse` once per `-c` Synapse runs with, in the same order.
 Read the whole output: refusals and warnings head the file, and
 `database_path` is a placeholder. Then follow
-[Configuration](synapse-import-config.md) for what must be set by hand.
+[Configuration](synapse-import-config.md) for what must be set by hand. With
+single sign-on, add Tuwunel's callback URI to each identity provider's
+allowed redirect URIs now: Synapse's doesn't carry over (see
+[`identity_provider`](synapse-import-config.md#settings-to-set-by-hand)).
 
 Copy or mount Synapse's media store, signing key and any appservice
 registration files where `homeserver.yaml` says they are, or pass one more
@@ -181,7 +184,9 @@ Synapse was down, so each sends what it held back without waiting for its
 next retry. Tuwunel keeps the signing keys Synapse had fetched from other
 servers, and every key in Synapse's signing key file and `old_signing_keys`,
 so past events still verify. Read receipts and presence Synapse already sent
-aren't sent again.
+aren't sent again. To replace the signing key later, put the new key at
+`signing_key_path` and set `federation.signing_key_rotate`: the old key is
+then published as expired, and a rollback report names the change.
 
 Clients open across the cutover carry on. Their next `/sync` sends Synapse's
 `since` token, which Tuwunel can't read, so it answers with a full sync from

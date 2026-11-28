@@ -81,7 +81,7 @@ Tuwunel has no equivalent for these; the import warns and goes on:
 | `trusted_key_servers` other than matrix.org | Use the translated `trusted_servers` |
 | Serving as a key notary | Synapse answered `/_matrix/key/v2/query` for other servers' keys; Tuwunel serves only its own (`/_matrix/key/v2/server`). Servers that list this one in their `trusted_key_servers` need another notary before the cutover, or they can't fetch keys of servers that are offline |
 | TLS listeners | Terminate TLS in a reverse proxy |
-| `retention`, `media_retention` | Tuwunel never purges; room retention policies and account expiry (`account_validity`) are not applied |
+| `retention`, `media_retention` | Tuwunel purges no history or media on a schedule: room retention policies (`m.room.retention`) and account expiry (`account_validity`) are not applied. Its own `rooms.redaction.retention_seconds` is unrelated: it expires the originals of redacted events |
 | `email.enable_notifs` | Notification email is sent only with `[global.smtp]`; imported notifications are never mailed |
 | `enable_media_repo: false` | Synapse's media was served elsewhere; Tuwunel serves its own |
 | Rate limits, per-user rate limit overrides | Set Tuwunel's own |
