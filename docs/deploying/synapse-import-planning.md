@@ -26,9 +26,11 @@ Debug build, the 1.0 GB database after a shadow import and live changes
 
 About 4.5 s of the 8 to 9 s delta is its own work; the rest is start-up,
 preflight and database shutdown, which any run pays. With a release build
-on the 1.0 GB database the full import took 9 s, the delta with
-`--import-verify-delta` 5 s (0.3 s of it verifying the 3 rooms it entered),
-and a full `--import-verify-only` 3 s. The delta was not
+on the 1.0 GB database the full import took 11 s, the delta with
+`--import-verify-delta` 16 s, and a full `--import-verify-only` 15 s. Of the
+delta's 8.9 s verifying, 0.3 s checks the 3 rooms it entered and 7.6 s walks
+every user's notification list (982,729 entries), so on a server with many
+notifications the delta doesn't yet beat a full import. The delta was not
 measured on the 2.6 GB database, on SQLite, or with MAS.
 
 The current build trims the allocator during big rooms, which halves the
