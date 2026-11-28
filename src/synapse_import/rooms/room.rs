@@ -14,7 +14,7 @@ use tuwunel_service::{
 };
 
 use super::{
-	super::{Report, failpoint, source::Source},
+	super::{Report, failpoint, shadow::Since, source::Source},
 	event_state::EventStates,
 	events::{self, Placement, imported},
 	redactions,
@@ -26,6 +26,7 @@ pub(super) async fn import(
 	source: &Source,
 	room_id: &RoomId,
 	version: &RoomVersionId,
+	since: Option<Since>,
 	erased: &HashSet<OwnedUserId>,
 	report: &mut Report,
 ) -> Result {
@@ -35,12 +36,12 @@ pub(super) async fn import(
 		.await;
 
 	let skipped =
-		events::store_outliers(services, source, room_id, version, erased, report).await?;
+		events::store_outliers(services, source, room_id, version, since, erased, report).await?;
 
 	let mut states = EventStates::new(StateGroups::load(services, source, room_id).await?);
 	let state_lock = services.state.mutex.lock(room_id).await;
 
-	append_timeline(services, source, room_id, &mut states, &state_lock, report).await?;
+	append_timeline(services, source, room_id, since, &mut states, &state_lock, report).await?;
 
 	let state = set_current_state(services, source, room_id, &state_lock).await?;
 	let extremities =
@@ -69,11 +70,12 @@ async fn append_timeline(
 	services: &Services,
 	source: &Source,
 	room_id: &RoomId,
+	since: Option<Since>,
 	states: &mut EventStates,
 	state_lock: &RoomMutexGuard,
 	report: &mut Report,
 ) -> Result {
-	let mut timeline = pin!(events::timeline(source, room_id).await?);
+	let mut timeline = pin!(events::timeline(source, room_id, since).await?);
 	let mut appended: usize = 0;
 	while let Some(placement) = timeline.try_next().await? {
 		let Placement {

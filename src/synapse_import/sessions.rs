@@ -1,18 +1,13 @@
 //! Devices and their access and refresh tokens, so clients stay logged in.
 
 mod last_seen;
+mod open;
 
-use std::{collections::HashMap, time::Duration};
+use std::collections::HashMap;
 
-use ruma::{
-	DeviceId, MilliSecondsSinceUnixEpoch, OwnedDeviceId, OwnedUserId, UserId,
-	serde::Raw as RawJson,
-};
+use ruma::{DeviceId, OwnedDeviceId, OwnedUserId, UserId, serde::Raw as RawJson};
 use tuwunel_core::{Result, err};
-use tuwunel_service::{
-	Services,
-	users::device::{TOKEN_LENGTH, refresh_token_key},
-};
+use tuwunel_service::{Services, users::device::TOKEN_LENGTH};
 
 use super::{
 	Report,
@@ -66,8 +61,8 @@ pub(super) async fn import(
 	import_dehydrated(services, source, report).await
 }
 
-/// Creates the device with its tokens unless an interrupted run already did,
-/// and marks an OAuth 2.0 session's device either way.
+/// Opens the device's session (`open`), and marks an OAuth 2.0 session's
+/// device.
 async fn import_device(
 	services: &Services,
 	row: &Row,
@@ -95,12 +90,7 @@ async fn import_device(
 		| token => token,
 	};
 
-	if !services
-		.users
-		.device_exists(user_id, device_id)
-		.await
-		&& let Err(e) = create_device(services, row, user_id, device_id, token.as_ref()).await
-	{
+	if let Err(e) = open::open(services, row, user_id, device_id, token.as_ref()).await {
 		report.skip(format!("{user_id} {device_id}: {e}"));
 		return;
 	}
@@ -120,39 +110,6 @@ async fn import_device(
 	if token.is_some() {
 		Report::count(&mut report.tokens);
 	}
-}
-
-async fn create_device(
-	services: &Services,
-	row: &Row,
-	user_id: &UserId,
-	device_id: &DeviceId,
-	token: Option<&Token>,
-) -> Result {
-	let display_name: Option<String> = row.get(2);
-	let ip = last_seen::ip(row);
-
-	let access = token.map_or((None, None), |token| {
-		(Some(token.token.as_str()), token.valid_until_ms.map(expires_in))
-	});
-
-	let refresh = token
-		.and_then(|token| token.refresh.as_deref())
-		.map(refresh_token_key);
-
-	services
-		.users
-		.create_device(
-			user_id,
-			Some(device_id),
-			access,
-			refresh.as_deref(),
-			display_name.as_deref(),
-			ip,
-		)
-		.await?;
-
-	Ok(())
 }
 
 /// Tokens no imported device took: Synapse (or MAS) has a session whose device
@@ -249,40 +206,4 @@ pub(super) async fn latest_tokens(source: &Source, report: &mut Report) -> Resul
 	}
 
 	Ok(tokens)
-}
-
-/// An expired token still imports; it just fails as it would have on Synapse.
-fn expires_in(valid_until_ms: i64) -> Duration {
-	let now: i64 = MilliSecondsSinceUnixEpoch::now().get().into();
-
-	Duration::from_millis(
-		valid_until_ms
-			.saturating_sub(now)
-			.max(0)
-			.unsigned_abs(),
-	)
-}
-
-#[cfg(test)]
-mod tests {
-	use std::time::Duration;
-
-	use ruma::MilliSecondsSinceUnixEpoch;
-
-	use super::expires_in;
-
-	#[test]
-	fn expired_tokens_expire_at_once() {
-		assert_eq!(expires_in(0), Duration::ZERO);
-		assert_eq!(expires_in(i64::MIN), Duration::ZERO);
-	}
-
-	#[test]
-	fn live_tokens_keep_their_remaining_lifetime() {
-		let now: i64 = MilliSecondsSinceUnixEpoch::now().get().into();
-		let left = expires_in(now.saturating_add(60_000));
-		assert!(left <= Duration::from_mins(1));
-		assert!(left > Duration::from_secs(50));
-		assert!(expires_in(i64::MAX) > Duration::from_mins(1));
-	}
 }

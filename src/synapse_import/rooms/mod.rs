@@ -26,14 +26,18 @@ pub(crate) use self::{
 };
 use super::{
 	Report, marker_present,
+	shadow::Window,
 	source::{Source, user_id},
 };
 use crate::source::Row;
 
+/// A delta (`window`) re-enters a room imported before only for the events
+/// the window finds missing, and resets each room's directory listing.
 pub(super) async fn import(
 	services: &Services,
 	source: &Source,
 	room_workers: usize,
+	window: Option<&Window>,
 	report: &mut Report,
 ) -> Result {
 	let erased: HashSet<OwnedUserId> = source
@@ -61,16 +65,27 @@ pub(super) async fn import(
 			continue;
 		};
 
-		if marker_present(services, &marker(&room_id)) {
-			continue;
+		let public: bool = row.get(2);
+		if window.is_some() && !public {
+			services.directory.set_not_public(&room_id);
 		}
+
+		let since = match (marker_present(services, &marker(&room_id)), window) {
+			| (false, _) => None,
+			| (true, Some(window)) if window.has(&room_id) => {
+				Report::count(&mut report.delta_rooms);
+				Some(window.since)
+			},
+			| (true, _) => continue,
+		};
 
 		match room_version(row.get(1)) {
 			| Ok(version) => pending.push(Pending {
 				number: i.saturating_add(1),
 				room_id,
 				version,
-				public: row.get(2),
+				public,
+				since,
 			}),
 			| Err(e) => report.skip(format!("room {room_id}: {e}")),
 		}

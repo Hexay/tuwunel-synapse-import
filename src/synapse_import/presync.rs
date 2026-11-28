@@ -28,7 +28,7 @@ pub(super) async fn media(
 	}
 
 	preflight::check_identity_only(services, config)?;
-	stamp(services, MARKER);
+	mark(services);
 
 	let mut report = Report::default();
 	let store = &config.media_store_path;
@@ -40,6 +40,9 @@ pub(super) async fn media(
 }
 
 pub(super) fn happened(services: &Services) -> bool { marker_present(services, MARKER) }
+
+/// A shadow import's media phases are a pre-sync too.
+pub(super) fn mark(services: &Services) { stamp(services, MARKER); }
 
 /// Removes local media a pre-sync copied that Synapse no longer lists.
 pub(super) async fn remove_unlisted(

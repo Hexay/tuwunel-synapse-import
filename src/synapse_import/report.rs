@@ -13,6 +13,14 @@ use super::{media, skipped};
 pub struct Report {
 	pub dry_run: bool,
 	pub resumed: bool,
+	pub shadow: bool,
+	pub delta: bool,
+	/// Delta only: rooms imported before that it took new events into.
+	pub delta_rooms: usize,
+	/// Delta only: devices, and other rows (named), Synapse deleted since the
+	/// shadow.
+	pub pruned_devices: usize,
+	pub pruned: Vec<String>,
 	pub old_keys: usize,
 	pub server_keys: usize,
 	pub users: usize,

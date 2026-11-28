@@ -51,6 +51,8 @@ pub fn exec_if_requested(server: &Arc<Server>, runtime: &Runtime, args: &Args) -
 		resume: args.import_resume,
 		dry_run: args.import_dry_run,
 		media_only: args.import_media_only,
+		shadow: args.import_shadow,
+		delta: args.import_delta,
 		room_workers: args.import_room_workers,
 	};
 

@@ -34,6 +34,12 @@ pub struct Import {
 	/// Copy only media, while Synapse still runs; see `presync`.
 	pub media_only: bool,
 
+	/// Import while Synapse still runs, for `delta` to finish; see `shadow`.
+	pub shadow: bool,
+
+	/// At cutover, bring a shadow import up to date; see `shadow`.
+	pub delta: bool,
+
 	/// Rooms imported side by side.
 	pub room_workers: usize,
 }
@@ -47,6 +53,8 @@ impl fmt::Debug for Import {
 			.field("resume", &self.resume)
 			.field("dry_run", &self.dry_run)
 			.field("media_only", &self.media_only)
+			.field("shadow", &self.shadow)
+			.field("delta", &self.delta)
 			.field("room_workers", &self.room_workers)
 			.finish_non_exhaustive()
 	}

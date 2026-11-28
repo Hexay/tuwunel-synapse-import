@@ -36,7 +36,8 @@
 //! the `global` column family once it completes. A rerun with
 //! `--import-resume` skips stamped phases and reruns the first unfinished one
 //! from its start, so every phase must be idempotent, re-applying whatever an
-//! interrupted run already wrote rather than skipping it.
+//! interrupted run already wrote rather than skipping it. A shadow import and
+//! its delta at cutover rely on that too (`shadow.rs`).
 //!
 //! A malformed row is skipped and named in the [`Report`]; only a failing
 //! database or service stops the import.
@@ -73,6 +74,7 @@ mod report;
 pub mod rollback;
 mod rooms;
 mod sessions;
+mod shadow;
 mod skipped;
 mod source;
 mod sso;
@@ -119,25 +121,39 @@ pub async fn import(services: &Services, import: &Import) -> Result<Report> {
 		return Err!("This database already holds a finished Synapse import");
 	}
 
+	shadow::check_mode(services, import)?;
 	let resuming = marker_present(services, STARTED_MARKER);
-	if resuming && !import.resume {
+	if resuming && !import.resume && !import.delta {
 		return Err!(
 			"An import into this database stopped partway; run again with --import-resume to \
 			 continue it"
 		);
 	}
 
-	let warnings =
-		preflight::check(services, &config, &source, mas, resuming, import.dry_run).await?;
+	// A shadow reads a live Synapse, from one consistent snapshot as a dry run does.
+	let live_ok = import.dry_run || import.shadow;
+	let warnings = preflight::check(services, &config, &source, mas, resuming, live_ok).await?;
 	stamp(services, STARTED_MARKER);
 
 	let mut report = Report {
 		dry_run: import.dry_run,
-		resumed: resuming,
+		resumed: resuming && !import.delta,
+		shadow: import.shadow,
+		delta: import.delta,
 		warnings,
 		..Report::default()
 	};
 	let r = &mut report;
+
+	if import.shadow {
+		shadow::record(services, &source).await?;
+		presync::mark(services);
+	}
+
+	let window = match import.delta {
+		| true => Some(shadow::prepare(services, &source, r).await?),
+		| false => None,
+	};
 
 	phase!(
 		services,
@@ -170,7 +186,7 @@ pub async fn import(services: &Services, import: &Import) -> Result<Report> {
 	phase!(
 		services,
 		"synapse_import_rooms",
-		rooms::import(services, &source, import.room_workers, r)
+		rooms::import(services, &source, import.room_workers, window.as_ref(), r)
 	);
 	phase!(services, "synapse_import_receipts", receipts::import(services, &source, r));
 	phase!(
@@ -202,7 +218,11 @@ pub async fn import(services: &Services, import: &Import) -> Result<Report> {
 	phase!(services, "synapse_import_pushers", pushers::import(services, &source, r));
 
 	report.skipped.extend(source.take_malformed());
-	stamp(services, FINISHED_MARKER);
+	match import.shadow {
+		| true => shadow::finish_shadow(services),
+		| false => stamp(services, FINISHED_MARKER),
+	}
+
 	report.log();
 	Ok(report)
 }

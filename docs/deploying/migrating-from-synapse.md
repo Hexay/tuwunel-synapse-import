@@ -151,6 +151,20 @@ cutover the import then copies only media uploaded since, and removes copies
 of media Synapse has quarantined or deleted in the meantime. The pre-sync
 reads Synapse's database while Synapse runs, which the import itself refuses.
 
+The whole import can run ahead too. `--import-shadow` imports a running
+Synapse into the new database from one consistent snapshot, and records how
+far Synapse's event stream had got. Don't start Tuwunel on that database. At
+cutover, stop Synapse and run the same command with `--import-delta` in place
+of `--import-shadow`. The delta imports only the events Tuwunel doesn't hold
+yet, plus rooms created since, and applies everything else Synapse changed in
+the meantime: new and removed devices, logins and logouts, claimed keys,
+delivered to-device messages, tags, aliases, directory listings, media and
+account data. If it stops partway, run it again. The delta refuses, before it
+writes anything, when it can't carry a change over. That happens if a room
+was deleted or purged, a user was erased, or Synapse backfilled older history
+since the shadow. Import into a new database then. A shadow run also counts
+as a media pre-sync.
+
 Rooms are imported side by side, four at a time by default, each on two more
 connections to Synapse's database. `--import-room-workers N` changes that;
 more helps a server with many rooms when PostgreSQL and the disk have spare

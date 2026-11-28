@@ -20,7 +20,7 @@ const DOMAIN: &str = "events";
 
 pub(super) async fn walk(ctx: &mut Ctx<'_>, room: &Room<'_>) -> Result {
 	let services = ctx.services;
-	let synapse = timeline(ctx.source, room.id)
+	let synapse = timeline(ctx.source, room.id, None)
 		.await?
 		.try_filter(|placement| ready(!placement.soft_failed))
 		.map_ok(|placement| placement.event_id);

@@ -210,6 +210,28 @@ pub struct Args {
 	pub import_media_only: bool,
 
 	#[cfg(feature = "synapse_import")]
+	/// Import while Synapse still runs, from one consistent snapshot of its
+	/// database, recording where its streams stood. Don't start tuwunel on
+	/// this database: at cutover, stop Synapse and run --import-delta.
+	#[arg(
+		long,
+		requires = "import_synapse",
+		conflicts_with_all = ["import_dry_run", "import_media_only", "import_delta", "import_verify_only"],
+	)]
+	pub import_shadow: bool,
+
+	#[cfg(feature = "synapse_import")]
+	/// At cutover, with Synapse stopped: bring an --import-shadow database up
+	/// to date, importing only what changed since. Rerun it if it stops
+	/// partway.
+	#[arg(
+		long,
+		requires = "import_synapse",
+		conflicts_with_all = ["import_dry_run", "import_media_only", "import_resume", "import_verify_only"],
+	)]
+	pub import_delta: bool,
+
+	#[cfg(feature = "synapse_import")]
 	/// Rooms --import-synapse imports side by side, each on two more
 	/// connections to Synapse's database.
 	#[arg(

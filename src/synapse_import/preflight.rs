@@ -32,16 +32,16 @@ const MUST_BE_EMPTY: [(&str, &str); 2] = [
 ];
 
 /// Lists every problem at once rather than stopping at the first, and
-/// returns the warnings. A dry run may rehearse against a running Synapse:
-/// its read-only snapshot is consistent, so what only a live server causes
-/// warns there instead of refusing.
+/// returns the warnings. A dry run or a shadow import (`live_ok`) may read a
+/// running Synapse: its read-only snapshot is consistent, so what only a live
+/// server causes warns there instead of refusing.
 pub(super) async fn check(
 	services: &Services,
 	config: &SynapseConfig,
 	source: &Source,
 	mas: Option<&Mas>,
 	resuming: bool,
-	dry_run: bool,
+	live_ok: bool,
 ) -> Result<Vec<String>> {
 	let audit = config.audit(source.has_state_db());
 	let (mut problems, mut warnings) = (audit.refusals, audit.warnings);
@@ -54,7 +54,7 @@ pub(super) async fn check(
 	let schema = check_source(source, &mut problem, &mut live).await?;
 	check_target(services, source, resuming, &mut problem).await?;
 
-	match dry_run {
+	match live_ok {
 		| true => warnings.extend(
 			live_found
 				.iter()
@@ -78,7 +78,10 @@ pub(super) async fn check(
 }
 
 fn live_warning(problem: &str) -> String {
-	format!("{problem} (only a warning in a dry run, which reads a consistent snapshot)")
+	format!(
+		"{problem} (only a warning in a dry run or a shadow import, which read a consistent \
+		 snapshot)"
+	)
 }
 
 /// The media pre-sync's only check: media are stored under the server's name.

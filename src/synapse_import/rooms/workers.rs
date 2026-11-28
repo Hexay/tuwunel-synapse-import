@@ -17,7 +17,7 @@ use tuwunel_core::{Result, err, info};
 use tuwunel_service::Services;
 
 use super::{
-	super::{Report, source::Source, stamp},
+	super::{Report, shadow::Since, source::Source, stamp},
 	room,
 };
 
@@ -27,6 +27,9 @@ pub(super) struct Pending {
 	pub(super) room_id: OwnedRoomId,
 	pub(super) version: RoomVersionId,
 	pub(super) public: bool,
+
+	/// A delta's: only events past these positions are read again.
+	pub(super) since: Option<Since>,
 }
 
 type Queue = Mutex<VecDeque<Pending>>;
@@ -106,9 +109,9 @@ async fn import_room(
 	erased: &HashSet<OwnedUserId>,
 	report: &mut Report,
 ) -> Result {
-	let Pending { number, room_id, version, public } = room;
+	let Pending { number, room_id, version, public, since } = room;
 	info!("Importing room {room_id} ({number} of {total})");
-	room::import(services, source, room_id, version, erased, report).await?;
+	room::import(services, source, room_id, version, *since, erased, report).await?;
 
 	if *public {
 		services.directory.set_public(room_id, None);

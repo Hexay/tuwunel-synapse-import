@@ -18,7 +18,11 @@ use tuwunel_core::{Result, err};
 use tuwunel_matrix::{Event as _, PduEvent, event::gen_event_id, room_version};
 use tuwunel_service::Services;
 
-use super::super::{Report, source::Source};
+use super::super::{
+	Report,
+	shadow::{Since, held},
+	source::{Param, Source},
+};
 
 /// An event's place in the room's timeline.
 pub(crate) struct Placement {
@@ -45,24 +49,31 @@ pub(super) async fn store_outliers(
 	source: &Source,
 	room_id: &RoomId,
 	version: &RoomVersionId,
+	since: Option<Since>,
 	erased: &HashSet<OwnedUserId>,
 	report: &mut Report,
 ) -> Result<HashSet<String>> {
 	let rules = room_version::rules(version)?;
+	let sql = format!(
+		"SELECT e.event_id, j.json, e.outlier, e.rejection_reason IS NOT NULL OR r.event_id IS \
+		 NOT NULL FROM events e JOIN event_json j USING (event_id) LEFT JOIN rejections r USING \
+		 (event_id) WHERE e.room_id = $1 {}",
+		Since::condition_of(since, 1)
+	);
+	let positions = since.map(|since| since.params());
 	let mut rows = pin!(
 		source
-			.stream(
-				"SELECT e.event_id, j.json, e.outlier, e.rejection_reason IS NOT NULL OR \
-				 r.event_id IS NOT NULL FROM events e JOIN event_json j USING (event_id) LEFT \
-				 JOIN rejections r USING (event_id) WHERE e.room_id = $1",
-				&[&room_id.as_str()],
-			)
+			.stream(&sql, &room_params(&room_id.as_str(), positions.as_ref()))
 			.await?
 	);
 
 	let mut skipped = HashSet::new();
 	while let Some(row) = rows.try_next().await? {
 		let event_id: &str = row.get(0);
+		if since.is_some() && held(services, event_id, row.get(2)).await {
+			continue;
+		}
+
 		if row.get::<_, bool>(3) {
 			Report::count(&mut report.rejected);
 			skipped.insert(event_id.to_owned());
@@ -106,16 +117,19 @@ pub(super) fn imported<'a>(event_id: &'a str, skipped: &HashSet<String>) -> Opti
 pub(crate) async fn timeline(
 	source: &Source,
 	room_id: &RoomId,
+	since: Option<Since>,
 ) -> Result<impl Stream<Item = Result<Placement>> + Send + use<>> {
+	let sql = format!(
+		"SELECT e.event_id, j.internal_metadata, g.state_group, e.topological_ordering, \
+		 e.stream_ordering FROM events e JOIN event_json j USING (event_id) LEFT JOIN \
+		 event_to_state_groups g USING (event_id) LEFT JOIN rejections r USING (event_id) WHERE \
+		 e.room_id = $1 AND NOT e.outlier AND e.rejection_reason IS NULL AND r.event_id IS NULL \
+		 {} ORDER BY e.topological_ordering, e.stream_ordering",
+		Since::condition_of(since, 1)
+	);
+	let positions = since.map(|since| since.params());
 	let rows = source
-		.stream(
-			"SELECT e.event_id, j.internal_metadata, g.state_group, e.topological_ordering, \
-			 e.stream_ordering FROM events e JOIN event_json j USING (event_id) LEFT JOIN \
-			 event_to_state_groups g USING (event_id) LEFT JOIN rejections r USING (event_id) \
-			 WHERE e.room_id = $1 AND NOT e.outlier AND e.rejection_reason IS NULL AND \
-			 r.event_id IS NULL ORDER BY e.topological_ordering, e.stream_ordering",
-			&[&room_id.as_str()],
-		)
+		.stream(&sql, &room_params(&room_id.as_str(), positions.as_ref()))
 		.await?;
 
 	Ok(rows.try_filter_map(async |row| {
@@ -128,6 +142,16 @@ pub(crate) async fn timeline(
 				synapse_position: (row.get(3), row.get(4)),
 			}))
 	}))
+}
+
+/// The room, then a delta's two positions.
+fn room_params<'a>(room_id: &'a &'a str, positions: Option<&'a [i64; 2]>) -> Vec<&'a dyn Param> {
+	let mut params: Vec<&dyn Param> = vec![room_id];
+	for position in positions.into_iter().flatten() {
+		params.push(position);
+	}
+
+	params
 }
 
 pub(crate) fn convert(
