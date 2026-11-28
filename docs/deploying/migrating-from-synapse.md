@@ -138,7 +138,9 @@ While Synapse serves:
    `--import-resume`, or by the delta. Tuwunel refuses to start on this
    database until the delta has finished, as it does on any import that
    stopped partway: anything it served would diverge from Synapse.
-   `--serve-unfinished-import` overrides that, for inspecting a copy.
+   `--serve-unfinished-import` overrides that, for inspecting a copy. Only a
+   build with the `synapse_import` feature checks this, so don't start a
+   build without it until the delta has finished.
    For SQLite, shadow-import a `.backup` copy: the shadow refuses a live file.
 
 At cutover:
