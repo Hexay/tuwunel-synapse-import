@@ -87,7 +87,7 @@ pub async fn confirm_refresh_successor(
 			.spentrefresh_userdeviceid
 			.get(&key)
 			.await
-			.deserialized::<(Ignore, Ignore, String, Ignore)>()
+			.deserialized::<(Ignore, Ignore, String, u64)>()
 			.map(|(_, _, access, _)| access)
 	};
 
