@@ -60,6 +60,24 @@ fn listeners_discovery_and_federation_policy() {
 }
 
 #[test]
+fn a_listener_without_bind_addresses_is_noted() {
+	let config = |bind: &str| {
+		format!(
+			"server_name: example.com\nlisteners:\n  - port: 8008\n{bind}    resources: \
+			 [{{names: [client]}}]\n"
+		)
+	};
+	let note = "Synapse listened on every interface";
+
+	let (text, table) = translated(&config(""));
+	assert!(text.contains(note), "{text}");
+	assert!(table["global"].get("address").is_none());
+
+	let (text, _) = translated(&config("    bind_addresses: ['0.0.0.0']\n"));
+	assert!(!text.contains(note), "{text}");
+}
+
+#[test]
 fn turn_previews_and_uploads() {
 	let (text, table) = translated(
 		"turn_uris: ['turn:t.example:3478?transport=udp']\nturn_shared_secret: \
