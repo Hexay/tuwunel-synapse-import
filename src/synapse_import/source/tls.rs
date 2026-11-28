@@ -24,26 +24,38 @@ use tokio_postgres::tls::{ChannelBinding, MakeTlsConnect, TlsConnect, TlsStream}
 use tokio_rustls::{TlsConnector, client};
 use tuwunel_core::{Result, err};
 
-use super::conninfo::{Roots, Verify};
+use super::{
+	binding, client_cert,
+	conninfo::{Roots, Tls, Verify},
+};
 
 #[derive(Clone)]
 pub(super) struct MakeRustls(Arc<ClientConfig>);
 
 impl MakeRustls {
-	pub(super) fn new(verify: &Verify) -> Result<Self> {
+	pub(super) fn new(tls: &Tls) -> Result<Self> {
 		let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-		let verifier: Arc<dyn ServerCertVerifier> = match verify {
+		let verifier: Arc<dyn ServerCertVerifier> = match &tls.verify {
 			| Verify::Nothing => Arc::new(NoIdentity(provider.clone())),
 			| Verify::Chain(roots) => Arc::new(AnyName(verifier(roots, &provider)?)),
 			| Verify::Full(roots) => verifier(roots, &provider)?,
 		};
 
-		let config = ClientConfig::builder_with_provider(provider)
+		let builder = ClientConfig::builder_with_provider(provider)
 			.with_safe_default_protocol_versions()
 			.map_err(|e| err!("TLS to the database: {e}"))?
 			.dangerous()
-			.with_custom_certificate_verifier(verifier)
-			.with_no_client_auth();
+			.with_custom_certificate_verifier(verifier);
+
+		let config = match &tls.client {
+			| None => builder.with_no_client_auth(),
+			| Some(client) => {
+				let (certs, key) = client_cert::load(client)?;
+				builder
+					.with_client_auth_cert(certs, key)
+					.map_err(|e| err!("TLS to the database: sslcert/sslkey: {e}"))?
+			},
+		};
 
 		Ok(Self(Arc::new(config)))
 	}
@@ -120,9 +132,15 @@ impl TlsConnect<tokio_postgres::Socket> for Connect {
 pub(super) struct Stream(client::TlsStream<tokio_postgres::Socket>);
 
 impl TlsStream for Stream {
-	// SCRAM channel binding needs the certificate's own hash algorithm; without
-	// it, libpq's default channel_binding=prefer authenticates without one.
-	fn channel_binding(&self) -> ChannelBinding { ChannelBinding::none() }
+	fn channel_binding(&self) -> ChannelBinding {
+		self.0
+			.get_ref()
+			.1
+			.peer_certificates()
+			.and_then(<[_]>::first)
+			.and_then(|cert| binding::tls_server_end_point(cert))
+			.map_or_else(ChannelBinding::none, ChannelBinding::tls_server_end_point)
+	}
 }
 
 impl AsyncRead for Stream {

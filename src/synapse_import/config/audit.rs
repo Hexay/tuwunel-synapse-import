@@ -9,6 +9,8 @@ use serde_yaml::{Mapping, Value};
 pub(in super::super) struct Audit {
 	pub(in super::super) refusals: Vec<String>,
 	pub(in super::super) warnings: Vec<String>,
+	/// `media_storage_providers`' modules, when set.
+	pub(in super::super) storage_providers: Option<String>,
 }
 
 pub(super) fn audit(keys: &Mapping, state_db_given: bool) -> Audit {
@@ -22,17 +24,12 @@ pub(super) fn audit(keys: &Mapping, state_db_given: bool) -> Audit {
 	audit
 }
 
+/// Storage providers are checked against the media store in preflight
+/// (`preflight/media.rs`), which needs the database.
 fn media(keys: &Mapping, audit: &mut Audit) {
 	let providers = list(keys, "media_storage_providers");
 	if !providers.is_empty() {
-		audit.refusals.push(format!(
-			"media_storage_providers is set ({}): Synapse may have deleted the local copies of \
-			 media it moved there, and the import reads only media_store_path. Copy the \
-			 provider's files back under media_store_path (for S3: aws s3 sync s3://<bucket>/ \
-			 <media_store_path>/), then pass one more config file, last, that sets \
-			 media_storage_providers: []",
-			names(&providers, "module")
-		));
+		audit.storage_providers = Some(names(&providers, "module"));
 	}
 
 	if keys
@@ -41,8 +38,9 @@ fn media(keys: &Mapping, audit: &mut Audit) {
 		== Some(false)
 	{
 		audit.warnings.push(
-			"enable_media_repo is false, so a media worker served media: media_store_path is \
-			 read from the main config only, so it must name that worker's media store"
+			"enable_media_repo is false, so a media worker served media: media_store_path must \
+			 name that worker's media store (pass its config file too, and it is taken from \
+			 there)"
 				.into(),
 		);
 	}
@@ -170,8 +168,8 @@ fn federation(keys: &Mapping, audit: &mut Audit) {
 		let names = names(&trusted.iter().collect::<Vec<_>>(), "server_name");
 		if names != "matrix.org" {
 			audit.warnings.push(format!(
-				"trusted_key_servers is [{names}], but tuwunel's trusted_servers defaults to \
-				 [\"matrix.org\"]; set it to the same list"
+				"trusted_key_servers is [{names}], but tuwunel's federation.trusted_servers \
+				 defaults to [\"matrix.org\"]; set it to the same list"
 			));
 		}
 	}

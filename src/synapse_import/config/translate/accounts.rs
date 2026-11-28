@@ -3,7 +3,7 @@
 use serde_yaml::Value;
 use url::Url;
 
-use super::{Out, network::flow, string, strings};
+use super::{Out, sso, string, strings};
 use crate::config::units::size;
 
 /// Synapse's `max_upload_size` default.
@@ -13,7 +13,7 @@ pub(super) fn translate(out: &mut Out<'_>) {
 	registration(out);
 	uploads(out);
 	email(out);
-	oidc(out);
+	sso::translate(out);
 	ldap(out);
 	nothing_to_map(out);
 }
@@ -34,7 +34,7 @@ fn registration(out: &mut Out<'_>) {
 		| (true, true) => out.note(
 			"global",
 			"registration_requires_token: the import carries Synapse's tokens over; \
-			 registration_token adds a fixed one",
+			 registration.token adds a fixed one",
 		),
 		| (true, false) => out.note(
 			"global",
@@ -121,61 +121,6 @@ fn email(out: &mut Out<'_>) {
 	}
 }
 
-/// Each enabled provider as an `identity_provider` entry. The import matches
-/// a user's Synapse SSO link to the entry with the same issuer.
-fn oidc(out: &mut Out<'_>) {
-	let legacy = out
-		.take("oidc_config")
-		.filter(|p| p.get("enabled").and_then(Value::as_bool) == Some(true));
-
-	let listed = out
-		.take("oidc_providers")
-		.and_then(Value::as_sequence)
-		.into_iter()
-		.flatten()
-		.filter(|p| p.get("enabled").and_then(Value::as_bool) != Some(false));
-
-	for provider in legacy.into_iter().chain(listed) {
-		let field = |key: &str| provider.get(key).and_then(string);
-		let Some(issuer) = field("issuer") else {
-			continue;
-		};
-
-		let brand = field("idp_brand")
-			.or_else(|| field("idp_id"))
-			.unwrap_or_else(|| "oidc".to_owned());
-
-		let mut lines = vec![
-			"# The IdP's redirect URI changes from Synapse's /_synapse/client/oidc/callback to \
-			 tuwunel's callback_url"
-				.to_owned(),
-			format!("brand = {}", toml::Value::from(brand)),
-			format!("issuer_url = {}", toml::Value::from(issuer)),
-		];
-
-		for (synapse, ours) in [
-			("client_id", "client_id"),
-			("client_secret", "client_secret"),
-			("client_secret_path", "client_secret_file"),
-		] {
-			if let Some(value) = field(synapse) {
-				lines.push(format!("{ours} = {}", toml::Value::from(value)));
-			}
-		}
-
-		let discover = provider
-			.get("discover")
-			.and_then(Value::as_bool)
-			.unwrap_or(true);
-		lines.push(format!("discovery = {discover}"));
-		if let Some(mapping) = provider.get("user_mapping_provider") {
-			lines.push(format!("# user_mapping_provider not translated: {}", flow(mapping)));
-		}
-
-		out.table("global.identity_provider", lines);
-	}
-}
-
 /// matrix-synapse-ldap3's config as tuwunel's `[global.ldap]`.
 fn ldap(out: &mut Out<'_>) {
 	let ldap = out
@@ -224,10 +169,6 @@ fn nothing_to_map(out: &mut Out<'_>) {
 	for (key, why) in [
 		("retention", "tuwunel never purges history by retention policy"),
 		("media_retention", "tuwunel doesn't purge old media"),
-		(
-			"media_storage_providers",
-			"copy the provider's media into media_store_path before the import",
-		),
 		("password_providers", "tuwunel runs no Synapse modules"),
 		("saml2_config", "tuwunel has no SAML login"),
 		("cas_config", "tuwunel has no CAS login"),

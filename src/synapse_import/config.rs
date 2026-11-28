@@ -2,6 +2,7 @@
 
 mod audit;
 mod files;
+pub(crate) mod jinja;
 mod modes;
 mod translate;
 mod units;
@@ -116,6 +117,7 @@ impl SynapseConfig {
 	pub(super) fn parse(contents: &str, path: &std::path::Path) -> Result<Self> {
 		let mut merged = files::Merged::default();
 		files::merge(&mut merged, path, contents)?;
+		files::resolve_workers(&mut merged)?;
 		Self::from_merged(merged).map_err(|e| err!("Synapse config {path:?}: {e}"))
 	}
 

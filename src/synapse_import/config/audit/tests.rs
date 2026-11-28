@@ -17,7 +17,7 @@ fn a_plain_config_passes_silently() {
 }
 
 #[test]
-fn storage_providers_are_refused() {
+fn storage_providers_are_left_to_preflight() {
 	let audit =
 		audited(
 			"media_storage_providers:\n  - module: \
@@ -25,11 +25,11 @@ fn storage_providers_are_refused() {
 			 {bucket: media}\n",
 			false,
 		);
-	assert!(
-		has(&audit.refusals, "s3_storage_provider.S3StorageProviderBackend"),
-		"{audit:?}"
+	assert!(audit.refusals.is_empty(), "{audit:?}");
+	assert_eq!(
+		audit.storage_providers.as_deref(),
+		Some("s3_storage_provider.S3StorageProviderBackend")
 	);
-	assert!(has(&audit.refusals, "media_storage_providers: []"), "{audit:?}");
 }
 
 #[test]

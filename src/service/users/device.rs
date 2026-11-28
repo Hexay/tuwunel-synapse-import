@@ -346,6 +346,26 @@ pub async fn find_from_token(
 		})
 }
 
+/// The device's current access token and its expiry, for handing the session
+/// back to the server it was imported from.
+#[implement(super::Service)]
+pub async fn current_access_token(
+	&self,
+	user_id: &UserId,
+	device_id: &DeviceId,
+) -> Option<(String, Option<SystemTime>)> {
+	let token: String = self
+		.db
+		.userdeviceid_token
+		.qry(&(user_id, device_id))
+		.await
+		.deserialized()
+		.ok()?;
+
+	let (owner, device, expires_at) = self.find_from_access_token(&token).await.ok()?;
+	(owner == user_id && device == device_id).then_some((token, expires_at))
+}
+
 #[implement(super::Service)]
 #[tracing::instrument(level = "debug", skip(self))]
 pub async fn remove_tokens(&self, user_id: &UserId, device_id: &DeviceId) {

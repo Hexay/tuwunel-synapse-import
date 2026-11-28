@@ -139,9 +139,9 @@ impl Drop for Postgres {
 
 /// A connection inside a read-only repeatable-read transaction.
 async fn open(url: &str) -> Result<(Client, JoinHandle<()>)> {
-	let (config, verify) = conninfo::parse(url)?;
+	let (config, tls) = conninfo::parse(url)?;
 	let (client, connection) = config
-		.connect(tls::MakeRustls::new(&verify)?)
+		.connect(tls::MakeRustls::new(&tls)?)
 		.await
 		.map_err(|e| err!("Cannot connect to the database: {e}"))?;
 

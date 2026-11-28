@@ -55,8 +55,8 @@ pub(super) fn auth_problem(
 		),
 		| (true, true) => None,
 		| (false, false) => (our_pepper != synapse_pepper).then(|| {
-			"imported_bcrypt_pepper must be set to Synapse's password_config.pepper (or both \
-			 unset)"
+			"authentication.imported_bcrypt_pepper must be set to Synapse's \
+			 password_config.pepper (or both unset)"
 				.into()
 		}),
 	}

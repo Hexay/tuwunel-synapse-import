@@ -94,17 +94,46 @@ A shadow import counts as a pre-sync.
 ### Media in S3
 
 With `media_storage_providers` (synapse-s3-storage-provider and the like),
-Synapse may have deleted its local copies, and the import reads only
-`media_store_path`, so it refuses. Copy the media back first, for example:
+Synapse may have deleted its local copies. Preflight checks every local media
+file: if all are still under `media_store_path`, the import reads them there
+and only warns. If some are missing, it reads them from S3 itself when
+Tuwunel has a storage provider named `synapse_media` for Synapse's bucket,
+and refuses otherwise. `--translate-synapse-config` writes that provider
+from Synapse's S3 provider config:
 
-```text
-aws s3 sync s3://<bucket>/ <media_store_path>/
+```toml
+[global.storage_provider.synapse_media.s3]
+bucket = "<bucket>"
+endpoint = "<endpoint_url, for S3-compatible stores>"
+key = "<access_key_id>"
+secret = "<secret_access_key>"
+base_path = "<prefix, without its trailing />"
 ```
 
-then pass one more config file, last, with `media_storage_providers: []`.
+It keeps Synapse's layout (`local_content/ab/cd/…`, `remote_content/<server>/…`),
+so it reads the bucket as Synapse's provider wrote it. It isn't listed in
+`media_storage_providers`, so Tuwunel stores nothing in it; remove it after
+the import. Media neither in the store nor in the bucket is skipped and
+counted in the preflight warning.
+
+Without S3 access from the importing host, copy the media back first, for
+example:
+
+```text
+aws s3 sync s3://<bucket>/<prefix> <media_store_path>/
+```
+
 Repeat the sync right before the cutover (and before each pre-sync), so files
-Synapse moved to S3 meanwhile are there. An operator whose Synapse never
-deleted local copies still passes `media_storage_providers: []`.
+Synapse moved to S3 meanwhile are there. A file that is in neither place still
+refuses without `synapse_media`; once you know it is lost, pass one more config
+file, last, with `media_storage_providers: []`, and it is skipped.
+
+The fixture tests both on an S3 server (rclone's `serve s3`) holding the
+media store's tree, with the local copies deleted: the import refuses, then
+imports every file through `synapse_media`, and again after an `aws s3 sync`
+copy-back. synapse-s3-storage-provider itself isn't run there; its layout
+(the key is the path below the media store, after the prefix) is taken from
+its source.
 
 ## SQLite
 

@@ -9,9 +9,12 @@ file, or a directory whose `*.yaml` files are read in name order. They merge
 as in Synapse, a later file's top-level keys replacing earlier ones whole. The
 Debian package needs `--import-synapse /etc/matrix-synapse/homeserver.yaml
 --import-synapse /etc/matrix-synapse/conf.d`. Worker configs (any file with
-`worker_app` or `worker_name`) are left out with a warning; a setting only a
-worker had, such as a media worker's `media_store_path`, must be in the main
-config.
+`worker_app` or `worker_name`) are left out with a warning, except a media
+worker's (`synapse.app.media_repository`, `enable_media_repo: true`, or the
+one `media_instance_running_background_jobs` names): its `media_store_path`
+is taken. Two media workers with different stores, or a main process that
+still serves media from another, are refused. Any other setting only a
+worker had must be in the main config.
 
 One more file passed last overrides a setting for the import only. Use it
 when the import runs somewhere paths differ from Synapse's (a container's
@@ -35,13 +38,20 @@ database. It writes `server_name`, `signing_key_path`, the pepper, ports,
 `trusted_servers`, IP denylists), the upload limit (Synapse's default 50M
 where unset; Tuwunel's own is 24 MiB), TURN, URL previews (Synapse previewed
 any domain, Tuwunel needs an allowlist, so it writes `*`), `email` as `smtp`,
-registration and guest access, presence, OIDC providers and LDAP. Each
+registration and guest access, presence, OIDC providers and LDAP, `rc_login`
+as `rate_limiting.login`, one `synapse-s3-storage-provider` as the
+`synapse_media` storage provider, and `x_forwarded` listeners as
+`ip_source = "rightmost_x_forwarded_for"`. A `user_mapping_provider` whose
+templates each read one claim (`{{ user.preferred_username }}`, optionally
+`| lower` for the localpart) becomes `subject_claim` and `userid_claims`; any
+other template, or a custom mapping module, is refused in a comment. Each
 setting that maps only in part, or not at all, gets a comment, and every
 refusal and warning below heads the file. The file is written mode 0600, as
 it can hold secrets.
 
-It doesn't write rate limits, or appservice settings: registrations are
-imported into the database.
+Other `rc_*` limits get a comment: Tuwunel has none. Appservice registrations
+are imported into the database, so the file doesn't list them; listing them
+again under `[global.appservice]` or `appservice_dir` stops Tuwunel starting.
 
 ## Settings to set by hand
 
@@ -84,14 +94,17 @@ Tuwunel has no equivalent for these; the import warns and goes on:
 | `retention`, `media_retention` | Tuwunel purges no history or media on a schedule: room retention policies (`m.room.retention`) and account expiry (`account_validity`) are not applied. Its own `rooms.redaction.retention_seconds` is unrelated: it expires the originals of redacted events |
 | `email.enable_notifs` | Notification email is sent only with `[global.smtp]`; imported notifications are never mailed |
 | `enable_media_repo: false` | Synapse's media was served elsewhere; Tuwunel serves its own |
-| Rate limits, per-user rate limit overrides | Set Tuwunel's own |
+| Rate limits other than `rc_login`, per-user rate limit overrides | Set Tuwunel's own |
 
 ## Appservices
 
 Registrations are stored as written. Tuwunel honours their
 `ip_range_whitelist`: from any other address the `as_token` is unknown, as in
 Synapse. The address is the connection's own unless `ip_source` names a
-header. The unstable `de.sorunome.msc2409.push_ephemeral` key of older
+header: a forwarding header a client sends is otherwise ignored, even from a
+loopback address. Name one only behind a proxy that sets it, and prefer the
+rightmost forms, which a client can't forge (Synapse read the leftmost
+`X-Forwarded-For`). The unstable `de.sorunome.msc2409.push_ephemeral` key of older
 bridges counts as `receive_ephemeral`, so they keep getting typing, receipts
 and presence.
 
@@ -101,8 +114,12 @@ TLS follows libpq's `sslmode`: the default `prefer` and `require` encrypt
 without checking the server's certificate; `verify-ca` and `verify-full`
 check it against `sslrootcert` (a PEM file), or the system's roots when it is
 unset or `system`. Managed databases that require TLS (RDS and the like) work
-with `?sslmode=verify-full&sslrootcert=<their CA bundle>`. Client
-certificates and `channel_binding=require` aren't supported. Over a Unix
+with `?sslmode=verify-full&sslrootcert=<their CA bundle>`. A client
+certificate is `sslcert` and `sslkey` (PEM files, given together; the key
+mode 0600, or 0640 if root owns it, as libpq requires); `sslpassword` isn't
+supported, so the key must be unencrypted. `channel_binding=require` binds
+SCRAM to the TLS session (`tls-server-end-point`), and refuses a connection
+without TLS. Over a Unix
 socket (`host=/run/postgresql`, or `%2Frun%2Fpostgresql` as a URL's host),
 `sslmode` is ignored, as in libpq.
 
@@ -116,7 +133,7 @@ written.
 | `server_name` differs | Set Tuwunel's `server_name` to Synapse's, in a new database |
 | Signing key differs, or Synapse's can't be read | Set `federation.signing_key_path` to Synapse's key file, in a new database |
 | Schema not supported | Upgrade Synapse to a release in range, let its background updates finish |
-| `imported_bcrypt_pepper` must be set | Copy `password_config.pepper` (or leave both unset) |
+| `authentication.imported_bcrypt_pepper` must be set | Copy `password_config.pepper` (or leave both unset) |
 | Synapse delegates logins to MAS | Pass `--mas-db` and `--mas-config` |
 | `--mas-db` given, but Synapse doesn't delegate | Drop `--mas-db` |
 | Database still in use | Stop Synapse, every worker and MAS (or an admin tool holding a connection) |
@@ -126,7 +143,7 @@ written.
 | `partial_state_rooms` isn't empty | Start Synapse and wait. If a room's other servers are gone, leave it, or delete it (`DELETE /_synapse/admin/v2/rooms/<room>` with `"purge": true`) |
 | Synapse has a user named like Tuwunel's server user | Set `server_user_localpart` to an unused name, in a new database |
 | The Tuwunel database already has users | Use a new database, or `--import-resume` for an import that stopped |
-| `media_storage_providers` (S3 and the like) | See [Media in S3](synapse-import-planning.md#media-in-s3) |
+| `media_storage_providers` is set and local media files are missing | Configure the `synapse_media` storage provider, or copy them back: see [Media in S3](synapse-import-planning.md#media-in-s3) |
 | `databases:` keeps `state` in its own database | Pass it as `--synapse-state-db` (or `TUWUNEL_SYNAPSE_STATE_DB`) |
 | The database holds a shadow import | Run `--import-delta`, not a plain import |
 | `--import-delta` without a shadow | Run `--import-shadow` first, or a plain import |

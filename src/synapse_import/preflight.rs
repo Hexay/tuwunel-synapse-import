@@ -4,6 +4,7 @@
 //! them to a pure `*_problem` function that words the refusal, so every
 //! refusal is unit-tested without a server (see `preflight/tests.rs`).
 
+mod media;
 mod problems;
 
 use std::ops::RangeInclusive;
@@ -45,6 +46,7 @@ pub(super) async fn check(
 ) -> Result<Vec<String>> {
 	let audit = config.audit(source.has_state_db());
 	let (mut problems, mut warnings) = (audit.refusals, audit.warnings);
+	let providers = audit.storage_providers;
 	let mut live_found = Vec::new();
 	let mut problem = |p: String| problems.push(p);
 	let mut live = |p: String| live_found.push(p);
@@ -53,6 +55,11 @@ pub(super) async fn check(
 	check_auth(services, config, mas, &mut problem, &mut live).await?;
 	let schema = check_source(source, &mut problem, &mut live).await?;
 	check_target(services, source, resuming, &mut problem).await?;
+	match media::check(services, config, source, providers.as_deref()).await? {
+		| Some(Ok(warning)) => warnings.push(warning),
+		| Some(Err(refusal)) => problem(refusal),
+		| None => {},
+	}
 
 	match live_ok {
 		| true => warnings.extend(

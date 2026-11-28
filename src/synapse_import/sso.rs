@@ -13,7 +13,7 @@ use url::Url;
 
 use super::{
 	Report,
-	config::{OidcProvider, SynapseConfig},
+	config::{OidcProvider, SynapseConfig, jinja::template_claim},
 	mas::Mas,
 	source::{Source, user_id},
 };
@@ -80,8 +80,9 @@ async fn import_mas(services: &Services, mas: &Mas, report: &mut Report) -> Resu
 	Ok(())
 }
 
-/// `claim` is the one Synapse took `subject` from; `None` for a template or a
-/// mapping module, which no tuwunel provider reproduces.
+/// `claim` is the one Synapse took `subject` from; `None` for a template of
+/// more than one claim or a mapping module, which no tuwunel provider
+/// reproduces.
 async fn link(
 	services: &Services,
 	user_id: &UserId,
@@ -161,8 +162,8 @@ fn same_issuer(a: &Url, b: &Url) -> bool {
 }
 
 /// The claim Synapse's mapping provider took the external ID from: `sub` by
-/// default, else `subject_claim`; `None` for a `subject_template` or a custom
-/// module.
+/// default, else `subject_claim`, or the one claim a `subject_template`
+/// reads; `None` for any other template or a custom module.
 pub(super) fn subject_claim(provider: &OidcProvider) -> Option<&str> {
 	let Some(mapping) = &provider.user_mapping_provider else {
 		return Some(SUB);
@@ -173,10 +174,15 @@ pub(super) fn subject_claim(provider: &OidcProvider) -> Option<&str> {
 		.and_then(serde_yaml::Value::as_str)
 		.is_some_and(|module| !module.ends_with("JinjaOidcMappingProvider"));
 
-	let config = mapping.get("config");
-	let template = config.and_then(|config| config.get("subject_template"));
-	if custom_module || template.is_some() {
+	if custom_module {
 		return None;
+	}
+
+	let config = mapping.get("config");
+	if let Some(template) = config.and_then(|config| config.get("subject_template")) {
+		return template
+			.as_str()
+			.and_then(|template| template_claim(template, false));
 	}
 
 	config
@@ -219,6 +225,14 @@ mod tests {
 		assert_eq!(
 			claim(
 				"user_mapping_provider:\n  config:\n    subject_template: '{{ user.email }}'\n"
+			)
+			.as_deref(),
+			Some("email")
+		);
+		assert_eq!(
+			claim(
+				"user_mapping_provider:\n  config:\n    subject_template: 'gh-{{ user.id }}'\n    \
+				 subject_claim: id\n"
 			),
 			None
 		);
