@@ -11,6 +11,7 @@ use super::{
 	config::SynapseConfig,
 	source::{Source, user_id},
 };
+use crate::source::Row;
 
 pub(super) async fn import(
 	services: &Services,
@@ -60,16 +61,7 @@ async fn import_registration_tokens(
 	source: &Source,
 	report: &mut Report,
 ) -> Result {
-	let now: i64 = MilliSecondsSinceUnixEpoch::now().get().into();
-	let rows = source
-		.rows(
-			"SELECT token, uses_allowed, completed, expiry_time FROM registration_tokens WHERE \
-			 (uses_allowed IS NULL OR completed < uses_allowed) AND (expiry_time IS NULL OR \
-			 expiry_time > $1) ORDER BY token",
-			&[&now],
-		)
-		.await?;
-
+	let rows = usable_tokens(source).await?;
 	if !config.registration_requires_token {
 		if !rows.is_empty() {
 			report.skip(format!(
@@ -114,10 +106,23 @@ async fn import_registration_tokens(
 	Ok(())
 }
 
+/// (token, uses_allowed, completed, expiry_time) of the tokens still usable.
+pub(super) async fn usable_tokens(source: &Source) -> Result<Vec<Row>> {
+	let now: i64 = MilliSecondsSinceUnixEpoch::now().get().into();
+	source
+		.rows(
+			"SELECT token, uses_allowed, completed, expiry_time FROM registration_tokens WHERE \
+			 (uses_allowed IS NULL OR completed < uses_allowed) AND (expiry_time IS NULL OR \
+			 expiry_time > $1) ORDER BY token",
+			&[&now],
+		)
+		.await
+}
+
 /// Synapse's `completed`, `uses_allowed` and `expiry_time` as the uses so far
 /// and tuwunel's limits. Registrations still pending on Synapse never finish
 /// here, so only completed uses count.
-fn token_limits(
+pub(super) fn token_limits(
 	completed: i32,
 	uses_allowed: Option<i32>,
 	expiry_ms: Option<i64>,

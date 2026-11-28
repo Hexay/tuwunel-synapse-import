@@ -117,8 +117,16 @@ deleted local copies still passes `media_storage_providers: []`.
 - Rows SQLite holds that don't fit their column's type (text in a number
   column, text that isn't UTF-8) are skipped and named in the report;
   PostgreSQL would have refused them.
-- The rollback SQL is plain SQL (`sqlite3 homeserver.db < rollback.sql`), but
-  has only been tested against PostgreSQL.
+- A killed import resumes on SQLite as on PostgreSQL (`--resume`), and the
+  rollback SQL applies with `sqlite3 homeserver.db < rollback.sql`; both are
+  tested. Synapse 1.100's SQLite database imports and verifies too.
+
+## Synapse workers
+
+With several event persisters (`stream_writers: events`), stop every worker
+before the import. Tested with two event persisters: the import verifies with
+no mismatches, and a shadow's delta starts from the lowest event writer's
+position, so events a lagging writer persisted late aren't skipped.
 
 ## Docker
 

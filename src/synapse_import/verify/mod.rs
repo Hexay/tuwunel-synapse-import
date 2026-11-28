@@ -18,15 +18,22 @@ mod backups;
 mod compare;
 mod crypto;
 mod events;
+mod inbox;
 mod keys;
 mod media;
+mod notifications;
 mod out_of_band;
+mod pushers;
 mod receipts;
+mod registration;
 mod report;
 mod rooms;
 mod state;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_queues;
+mod threepids;
 mod timeline;
 mod tokens;
 mod userdata;
@@ -115,14 +122,19 @@ pub async fn verify(
 
 	info!("Verifying accounts");
 	accounts::verify(&mut ctx).await?;
+	threepids::verify(&mut ctx).await?;
+	registration::verify(&mut ctx).await?;
 	info!("Verifying keys and backups");
 	crypto::verify(&mut ctx).await?;
 	backups::verify(&mut ctx).await?;
+	inbox::verify(&mut ctx).await?;
 	info!("Verifying rooms");
 	rooms::verify(&mut ctx).await?;
 	info!("Verifying user data");
 	userdata::verify(&mut ctx).await?;
+	pushers::verify(&mut ctx).await?;
 	receipts::verify(&mut ctx).await?;
+	notifications::verify(&mut ctx).await?;
 
 	// A dry run only checks that media files can be read.
 	if !import.dry_run {

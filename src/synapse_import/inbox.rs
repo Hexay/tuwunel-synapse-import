@@ -16,25 +16,21 @@ use super::{
 	source::{Dialect, Source},
 };
 
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq, Debug)]
 pub(super) struct Message {
-	sender: OwnedUserId,
+	pub(super) sender: OwnedUserId,
 	#[serde(rename = "type")]
-	event_type: String,
-	content: Value,
+	pub(super) event_type: String,
+	pub(super) content: Value,
 }
+
+pub(super) const INBOX_SQL: &str =
+	"SELECT user_id, device_id, message_json FROM device_inbox ORDER BY stream_id";
 
 pub(super) async fn import(services: &Services, source: &Source, report: &mut Report) -> Result {
 	advance_counter_past_to_device_stream(services, source).await?;
 
-	let mut rows = pin!(
-		source
-			.stream(
-				"SELECT user_id, device_id, message_json FROM device_inbox ORDER BY stream_id",
-				&[],
-			)
-			.await?
-	);
+	let mut rows = pin!(source.stream(INBOX_SQL, &[]).await?);
 
 	let mut cleared: HashSet<(OwnedUserId, OwnedDeviceId)> = HashSet::new();
 	while let Some(row) = rows.try_next().await? {

@@ -17,7 +17,7 @@ mod tests;
 use std::{collections::HashMap, pin::pin};
 
 use futures::TryStreamExt;
-use ruma::{OwnedEventId, api::client::push::ProfileTag, push::Actions};
+use ruma::{OwnedEventId, OwnedUserId, api::client::push::ProfileTag, push::Actions};
 use tuwunel_core::{Err, Result, err};
 use tuwunel_matrix::{PduCount, PduId};
 use tuwunel_service::{Services, pusher::Notified, rooms::short::ShortRoomId};
@@ -55,16 +55,7 @@ async fn list(
 	report: &mut Report,
 ) -> Result {
 	let window = since.map(|since| since.stream());
-	let sql = format!(
-		"SELECT a.user_id, a.event_id, a.actions, a.highlight, a.profile_tag, e.received_ts \
-		 FROM event_push_actions a JOIN events e USING (event_id) WHERE a.notif = 1 AND \
-		 a.user_id IN (SELECT name FROM users) {} ORDER BY a.stream_ordering",
-		if window.is_some() {
-			"AND a.stream_ordering > $1"
-		} else {
-			""
-		}
-	);
+	let sql = list_sql(window.is_some());
 	let params: Vec<&dyn Param> = match &window {
 		| Some(window) => vec![window],
 		| None => Vec::new(),
@@ -74,8 +65,13 @@ async fn list(
 
 	let mut lookups = Lookups::default();
 	while let Some(row) = rows.try_next().await? {
-		match import_notification(services, &mut lookups, &row).await {
-			| Ok(()) => Report::count(&mut report.notifications),
+		match notified(services, &mut lookups, &row).await {
+			| Ok((user_id, count, notified)) => {
+				services
+					.pusher
+					.import_notification(&user_id, count, &notified);
+				Report::count(&mut report.notifications);
+			},
 			| Err(e) => report.skip(format!(
 				"{}'s notification for {}: {e}",
 				row.get::<_, &str>(0),
@@ -87,10 +83,21 @@ async fn list(
 	Ok(())
 }
 
+/// The push actions that notified, of every local user; with `window`, only
+/// those past `$1`.
+pub(super) fn list_sql(window: bool) -> String {
+	format!(
+		"SELECT a.user_id, a.event_id, a.actions, a.highlight, a.profile_tag, e.received_ts \
+		 FROM event_push_actions a JOIN events e USING (event_id) WHERE a.notif = 1 AND \
+		 a.user_id IN (SELECT name FROM users) {} ORDER BY a.stream_ordering",
+		if window { "AND a.stream_ordering > $1" } else { "" }
+	)
+}
+
 /// Rows come an event at a time, one per notified member, mostly with the
 /// same few action lists, so both lookups are cached.
 #[derive(Default)]
-struct Lookups {
+pub(super) struct Lookups {
 	event: Option<(String, Result<Place, String>)>,
 	actions: HashMap<(String, bool), Actions>,
 }
@@ -144,7 +151,13 @@ async fn place(services: &Services, event_id: &str) -> Result<Place> {
 	Ok((pdu_id.shortroomid, count))
 }
 
-async fn import_notification(services: &Services, lookups: &mut Lookups, row: &Row) -> Result {
+/// A list row as tuwunel stores it: the user, the event's count, and what
+/// notified.
+pub(super) async fn notified(
+	services: &Services,
+	lookups: &mut Lookups,
+	row: &Row,
+) -> Result<(OwnedUserId, u64, Notified)> {
 	let user_id = user_id(row, 0)?;
 	let (sroomid, count) = lookups.place(services, row.get(1)).await?;
 	let actions = lookups.actions(row.get(2), row.get::<_, i16>(3) == 1)?;
@@ -162,11 +175,7 @@ async fn import_notification(services: &Services, lookups: &mut Lookups, row: &R
 		actions,
 	};
 
-	services
-		.pusher
-		.import_notification(&user_id, count, &notified);
-
-	Ok(())
+	Ok((user_id, count, notified))
 }
 
 /// A push action's actions as Synapse stored them, compressed or not.

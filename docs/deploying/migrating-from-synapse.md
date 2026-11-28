@@ -30,6 +30,11 @@ This page is the runbook. The details live beside it:
   images leave out: `cargo build --release --features synapse_import`, or a
   custom image (see [Docker](synapse-import-planning.md#docker)). Serve with
   that same build afterwards.
+- Access to Synapse's database files or server. On a hosted Synapse without
+  it, this import can't run;
+  [synapse-tuwunel-migration](https://github.com/underhax/synapse-tuwunel-migration)
+  (a separate project) moves accounts over the client-server API with each
+  user's token instead.
 - A new, empty Tuwunel database, and memory for the largest room: a 2.6 GB
   Synapse database peaked at 3.9 GB (see
   [measured times](synapse-import-planning.md#measured-times)).
@@ -179,6 +184,9 @@ device while it was away are delivered. History pagination tokens from Synapse
 keep working: the import records where Synapse placed each event and
 `/messages` resolves Synapse's tokens against that, about 30 bytes per
 imported event.
+
+Before the first start, `integrity check` also looks for inconsistencies
+inside Tuwunel's own database ([how](synapse-import-results.md#checking-tuwunels-own-database)).
 
 Keep Synapse's database, untouched, until you are satisfied. Going back is
 [Rolling back to Synapse](rolling-back-to-synapse.md).

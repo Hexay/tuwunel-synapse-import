@@ -37,6 +37,10 @@ pub(super) struct Watermark {
 	pub(super) events_max: i64,
 	pub(super) events_min: i64,
 
+	/// The lowest event writer's position (`window::persisted_position`).
+	#[serde(default)]
+	pub(super) events_persisted: Option<i64>,
+
 	/// Outliers Synapse later moved into a timeline are numbered in this
 	/// stream, not by their event's position.
 	pub(super) ex_outlier_max: i64,
@@ -153,6 +157,7 @@ pub(super) async fn record(services: &Services, source: &Source) -> Result {
 	let watermark = Watermark {
 		events_max: events.first().map_or(0, |row| row.get(0)),
 		events_min: events.first().map_or(0, |row| row.get(1)),
+		events_persisted: window::persisted_position(source).await?,
 		ex_outlier_max: ex_outlier.first().map_or(0, |row| row.get(0)),
 		erased: erased_users(source).await?,
 		tagged: tagged_rooms(source).await?,
