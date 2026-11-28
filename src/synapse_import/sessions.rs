@@ -195,13 +195,13 @@ pub(super) async fn latest_tokens(source: &Source, report: &mut Report) -> Resul
 	let rows = source
 		.rows(
 			"SELECT a.user_id, a.device_id, a.token, a.valid_until_ms, r.token, p.token, \
-			 pa.token, pa.valid_until_ms FROM (SELECT user_id, device_id, token, valid_until_ms, \
-			 refresh_token_id, used, row_number() OVER (PARTITION BY user_id, device_id ORDER \
-			 BY id DESC) AS n FROM access_tokens WHERE device_id IS NOT NULL AND puppets_user_id \
-			 IS NULL) a LEFT JOIN refresh_tokens r ON r.id = a.refresh_token_id LEFT JOIN \
-			 refresh_tokens p ON p.next_token_id = r.id AND (a.used IS NULL OR NOT a.used) LEFT \
-			 JOIN access_tokens pa ON pa.refresh_token_id = p.id WHERE a.n = 1 ORDER BY \
-			 a.user_id, a.device_id",
+			 pa.token, pa.valid_until_ms FROM (SELECT user_id, device_id, token, \
+			 valid_until_ms, refresh_token_id, used, row_number() OVER (PARTITION BY user_id, \
+			 device_id ORDER BY id DESC) AS n FROM access_tokens WHERE device_id IS NOT NULL \
+			 AND puppets_user_id IS NULL) a LEFT JOIN refresh_tokens r ON r.id = \
+			 a.refresh_token_id LEFT JOIN refresh_tokens p ON p.next_token_id = r.id AND \
+			 (a.used IS NULL OR NOT a.used) LEFT JOIN access_tokens pa ON pa.refresh_token_id = \
+			 p.id WHERE a.n = 1 ORDER BY a.user_id, a.device_id",
 			&[],
 		)
 		.await?;

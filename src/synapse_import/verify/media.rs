@@ -118,7 +118,9 @@ impl Hashed {
 	fn finish(self) -> (usize, Vec<u8>) { (self.length, self.md5.finalize().to_vec()) }
 }
 
-async fn digest<T: AsRef<[u8]>>(parts: impl Stream<Item = Result<T>>) -> Result<(usize, Vec<u8>)> {
+async fn digest<T: AsRef<[u8]>>(
+	parts: impl Stream<Item = Result<T>>,
+) -> Result<(usize, Vec<u8>)> {
 	let mut parts = pin!(parts);
 	let mut hashed = Hashed::default();
 	while let Some(part) = parts.try_next().await? {

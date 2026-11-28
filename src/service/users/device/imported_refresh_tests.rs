@@ -21,7 +21,10 @@ async fn kept_predecessor_refreshes_until_its_successor_rotates() -> Result {
 	let users = &fixture.services.users;
 	let user_id = user_id!("@rotating:localhost");
 	let device_id = device_id!("MIDROTATE");
-	let (r1, r2) = ("syr_cm90YXRpbmc_PredecessorToken_1abcde", "syr_cm90YXRpbmc_SuccessorToken_2abcdef");
+	let (r1, r2) = (
+		"syr_cm90YXRpbmc_PredecessorToken_1abcde",
+		"syr_cm90YXRpbmc_SuccessorToken_2abcdef",
+	);
 	users.create(user_id, None, None).await?;
 	users
 		.create_device(
@@ -58,7 +61,11 @@ async fn kept_predecessor_refreshes_until_its_successor_rotates() -> Result {
 		.rotate_refresh_token(&kept, r1, (&access, expires_in), ready(Ok(())))
 		.await?;
 
-	assert_eq!(refreshed, refresh_token_key(r2), "the predecessor didn't hand back its successor");
+	assert_eq!(
+		refreshed,
+		refresh_token_key(r2),
+		"the predecessor didn't hand back its successor"
+	);
 	users.find_from_access_token(&access).await?;
 
 	let current = users.classify_refresh_token(r2).await;
@@ -109,7 +116,10 @@ async fn bare_foreign_refresh_tokens_move_under_their_key() -> Result {
 		.await
 		.expect("the bare refresh token works as an access token before the move");
 	let before = users.classify_refresh_token(bare).await;
-	assert!(matches!(before, RefreshToken::Unknown), "a bare token refreshed before the move");
+	assert!(
+		matches!(before, RefreshToken::Unknown),
+		"a bare token refreshed before the move"
+	);
 
 	assert_eq!(users.prefix_foreign_refresh_tokens().await?, 1);
 	assert_eq!(users.prefix_foreign_refresh_tokens().await?, 0, "a second pass moved more");

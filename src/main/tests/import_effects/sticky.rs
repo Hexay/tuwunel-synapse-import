@@ -5,7 +5,9 @@
 use serde_json::{Value, json, value::to_raw_value};
 use tuwunel_core::{
 	Result,
-	ruma::{EventId, MilliSecondsSinceUnixEpoch, UInt, events::room::message::RoomMessageEventContent},
+	ruma::{
+		EventId, MilliSecondsSinceUnixEpoch, UInt, events::room::message::RoomMessageEventContent,
+	},
 };
 use tuwunel_matrix::{event::Sticky, pdu::PduBuilder};
 use tuwunel_service::Services;
@@ -70,7 +72,9 @@ fn sticky(body: &str, timestamp: MilliSecondsSinceUnixEpoch) -> Result<PduBuilde
 }
 
 fn find(events: &Value, event_id: &EventId) -> bool {
-	events
-		.as_array()
-		.is_some_and(|events| events.iter().any(|event| event["event_id"] == event_id.as_str()))
+	events.as_array().is_some_and(|events| {
+		events
+			.iter()
+			.any(|event| event["event_id"] == event_id.as_str())
+	})
 }

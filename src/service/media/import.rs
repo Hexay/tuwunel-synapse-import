@@ -127,11 +127,14 @@ mod tests {
 
 	#[tokio::test]
 	async fn file_parts_are_whole_parts_then_the_rest() {
-		let path = std::env::temp_dir().join(format!("tuwunel-file-parts-{}", std::process::id()));
+		let path =
+			std::env::temp_dir().join(format!("tuwunel-file-parts-{}", std::process::id()));
 		let bytes: Vec<u8> = (0..PART_BYTES * 2 + 12_345)
 			.map(|i| u8::try_from(i % 251).expect("below 251"))
 			.collect();
-		tokio::fs::write(&path, &bytes).await.expect("a temp file");
+		tokio::fs::write(&path, &bytes)
+			.await
+			.expect("a temp file");
 
 		let parts: Vec<_> = file_parts(path.clone())
 			.try_collect()
@@ -146,8 +149,11 @@ mod tests {
 
 	#[tokio::test]
 	async fn file_parts_of_an_empty_file_is_nothing() {
-		let path = std::env::temp_dir().join(format!("tuwunel-file-empty-{}", std::process::id()));
-		tokio::fs::write(&path, b"").await.expect("a temp file");
+		let path =
+			std::env::temp_dir().join(format!("tuwunel-file-empty-{}", std::process::id()));
+		tokio::fs::write(&path, b"")
+			.await
+			.expect("a temp file");
 
 		let parts: Vec<_> = file_parts(path.clone())
 			.try_collect()

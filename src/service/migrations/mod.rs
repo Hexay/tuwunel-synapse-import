@@ -557,7 +557,10 @@ pub(crate) async fn migrate(services: &Services, foreign_lineage: bool) -> Resul
 	until_finished(services, token_expiry::ADOPT_MARKER, migrate_token_expiry).await?;
 
 	run_once(services, PREFIX_FOREIGN_REFRESH_TOKENS, async |services: &Services| {
-		let moved = services.users.prefix_foreign_refresh_tokens().await?;
+		let moved = services
+			.users
+			.prefix_foreign_refresh_tokens()
+			.await?;
 		info!(moved, "Stored imported refresh tokens under their refresh token key");
 
 		Ok(())

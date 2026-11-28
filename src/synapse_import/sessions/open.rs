@@ -25,9 +25,8 @@ pub(super) async fn open(
 	device_id: &DeviceId,
 	token: Option<&Token>,
 ) -> Result {
-	let access = token.map_or((None, None), |token| {
-		access_with_expiry(&token.token, token.valid_until_ms)
-	});
+	let access = token
+		.map_or((None, None), |token| access_with_expiry(&token.token, token.valid_until_ms));
 
 	let refresh = token
 		.and_then(|token| token.refresh.as_deref())

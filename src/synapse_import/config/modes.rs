@@ -7,9 +7,8 @@ use std::path::{Path, PathBuf};
 pub(super) fn warnings(signing_key: &Path, configs: &[PathBuf]) -> Vec<String> {
 	let key = readable(signing_key, 0o044).map(|mode| {
 		format!(
-			"{} is readable by group or others (mode {mode:o}): whoever can read \
-			 it can sign as this server. chmod 600 it, and the copy tuwunel's signing_key_path \
-			 names",
+			"{} is readable by group or others (mode {mode:o}): whoever can read it can sign as \
+			 this server. chmod 600 it, and the copy tuwunel's signing_key_path names",
 			signing_key.display()
 		)
 	});

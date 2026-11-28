@@ -17,8 +17,12 @@ use super::{
 
 pub(super) async fn import(services: &Services, source: &Source, report: &mut Report) -> Result {
 	step(services, "account_data", import_account_data(services, source, report)).await?;
-	step(services, "room_account_data", import_room_account_data(services, source, report))
-		.await?;
+	step(
+		services,
+		"room_account_data",
+		import_room_account_data(services, source, report),
+	)
+	.await?;
 	step(services, "tags", import_tags(services, source, report)).await?;
 	step(services, "filters", import_filters(services, source, report)).await
 }
