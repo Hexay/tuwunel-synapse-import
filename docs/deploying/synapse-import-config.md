@@ -80,6 +80,7 @@ Tuwunel has no equivalent for these; the import warns and goes on:
 | `federation_domain_whitelist` | Tuwunel federates with every server unless told: use the translated allowlist |
 | `trusted_key_servers` other than matrix.org | Use the translated `trusted_servers` |
 | Serving as a key notary | Synapse answered `/_matrix/key/v2/query` for other servers' keys; Tuwunel serves only its own (`/_matrix/key/v2/server`). Servers that list this one in their `trusted_key_servers` need another notary before the cutover, or they can't fetch keys of servers that are offline |
+| `old_signing_keys` entry whose `expired_ts` is before events it signed | Other servers refuse those events in room versions 5 and up, from Synapse as from Tuwunel, which serves Synapse's `expired_ts`. The warning names the latest such event's time: set `expired_ts` to at least that, then import |
 | TLS listeners | Terminate TLS in a reverse proxy |
 | `retention`, `media_retention` | Tuwunel purges no history or media on a schedule: room retention policies (`m.room.retention`) and account expiry (`account_validity`) are not applied. Its own `rooms.redaction.retention_seconds` is unrelated: it expires the originals of redacted events |
 | `email.enable_notifs` | Notification email is sent only with `[global.smtp]`; imported notifications are never mailed |

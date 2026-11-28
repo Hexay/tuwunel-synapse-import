@@ -183,8 +183,13 @@ server it shares a room with, which ends any backoff a server started while
 Synapse was down, so each sends what it held back without waiting for its
 next retry. Tuwunel keeps the signing keys Synapse had fetched from other
 servers, and every key in Synapse's signing key file and `old_signing_keys`,
-so past events still verify. Read receipts and presence Synapse already sent
-aren't sent again. To replace the signing key later, put the new key at
+so past events still verify. A key that is only in `old_signing_keys` must
+have an `expired_ts` later than every event it signed: from room version 5,
+other servers refuse events signed after a key's expiry, and the import
+warns about each key whose `expired_ts` comes too early. Read receipts and
+presence Synapse already sent aren't sent again, and a to-device message
+Synapse took from a server isn't delivered twice when that server retries
+it. To replace the signing key later, put the new key at
 `signing_key_path` and set `federation.signing_key_rotate`: the old key is
 then published as expired, and a rollback report names the change.
 
