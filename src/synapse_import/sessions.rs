@@ -25,6 +25,18 @@ pub(super) struct Token {
 
 	/// From an OAuth 2.0 login, which tuwunel's OAuth endpoints serve.
 	pub(super) oidc: bool,
+
+	pub(super) predecessor: Option<Predecessor>,
+}
+
+/// The tokens a refresh replaced, which Synapse honours until the client uses
+/// the new ones: its response may have been lost, so the client may still hold
+/// these.
+pub(super) struct Predecessor {
+	/// Gone if Synapse deleted it.
+	pub(super) token: Option<String>,
+	pub(super) valid_until_ms: Option<i64>,
+	pub(super) refresh: String,
 }
 
 /// Each device's current token.
@@ -177,15 +189,19 @@ async fn import_dehydrated(services: &Services, source: &Source, report: &mut Re
 }
 
 /// The newest access token of each device. Tokens a server admin uses to act as
-/// someone else (`puppets_user_id`) are not sessions of that user.
+/// someone else (`puppets_user_id`) are not sessions of that user. While that
+/// token is unused, the tokens its refresh replaced come too ([`Predecessor`]).
 pub(super) async fn latest_tokens(source: &Source, report: &mut Report) -> Result<Tokens> {
 	let rows = source
 		.rows(
-			"SELECT a.user_id, a.device_id, a.token, a.valid_until_ms, r.token FROM (SELECT \
-			 user_id, device_id, token, valid_until_ms, refresh_token_id, row_number() OVER \
-			 (PARTITION BY user_id, device_id ORDER BY id DESC) AS n FROM access_tokens WHERE \
-			 device_id IS NOT NULL AND puppets_user_id IS NULL) a LEFT JOIN refresh_tokens r ON \
-			 r.id = a.refresh_token_id WHERE a.n = 1 ORDER BY a.user_id, a.device_id",
+			"SELECT a.user_id, a.device_id, a.token, a.valid_until_ms, r.token, p.token, \
+			 pa.token, pa.valid_until_ms FROM (SELECT user_id, device_id, token, valid_until_ms, \
+			 refresh_token_id, used, row_number() OVER (PARTITION BY user_id, device_id ORDER \
+			 BY id DESC) AS n FROM access_tokens WHERE device_id IS NOT NULL AND puppets_user_id \
+			 IS NULL) a LEFT JOIN refresh_tokens r ON r.id = a.refresh_token_id LEFT JOIN \
+			 refresh_tokens p ON p.next_token_id = r.id AND (a.used IS NULL OR NOT a.used) LEFT \
+			 JOIN access_tokens pa ON pa.refresh_token_id = p.id WHERE a.n = 1 ORDER BY \
+			 a.user_id, a.device_id",
 			&[],
 		)
 		.await?;
@@ -197,11 +213,20 @@ pub(super) async fn latest_tokens(source: &Source, report: &mut Report) -> Resul
 		};
 
 		let device_id: OwnedDeviceId = row.get::<_, String>(1).into();
+		let predecessor = row
+			.get::<_, Option<String>>(5)
+			.map(|refresh| Predecessor {
+				token: row.get(6),
+				valid_until_ms: row.get(7),
+				refresh,
+			});
+
 		tokens.insert((user_id, device_id), Token {
 			token: row.get(2),
 			valid_until_ms: row.get(3),
 			refresh: row.get(4),
 			oidc: false,
+			predecessor,
 		});
 	}
 

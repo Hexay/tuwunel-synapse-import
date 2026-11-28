@@ -8,6 +8,7 @@ mod moderation;
 mod modules;
 mod profiles;
 pub(super) mod reserve;
+mod unmapped;
 
 use std::collections::HashMap;
 
@@ -64,6 +65,7 @@ pub(super) async fn import(
 	}
 
 	modules::report(services, config, report);
+	unmapped::report(source, report).await?;
 	reserve::reserve_members(services, source, report).await?;
 	profiles::import(services, source, report).await
 }

@@ -67,7 +67,13 @@ pub(in super::super) async fn tokens(
 				| None => continue,
 			};
 
-			tokens.insert((user_id, device_id), Token { token, valid_until_ms, refresh, oidc });
+			tokens.insert((user_id, device_id), Token {
+				token,
+				valid_until_ms,
+				refresh,
+				oidc,
+				predecessor: None,
+			});
 		}
 	}
 

@@ -57,7 +57,9 @@ client syncs again), and Synapse's cache of other servers' media is carried
 over, so media from servers that are gone still loads. Delayed events Synapse
 hadn't sent yet (MatrixRTC leave events, mostly) keep their IDs and due times:
 one already overdue is sent when Tuwunel starts. Devices keep the time and
-address Synapse last saw them at.
+address Synapse last saw them at. A session caught mid-refresh (Synapse
+issued new tokens the client never used) keeps both generations, as Synapse
+did: the replaced refresh token still refreshes, until the new one does.
 
 The report lists each of these it finds:
 
@@ -74,6 +76,16 @@ The report lists each of these it finds:
 - Email pushers Tuwunel can't mail, for want of SMTP or because the address
   isn't on the account. Imported notifications are never mailed: a pusher
   mails only what arrives after its first start.
+- Pushers whose session wasn't imported (it was signed out, or its device
+  row is gone): the app registers its pusher again at its next sign-in.
+- User types (`bot`, `support`) and acceptance of the privacy policy
+  (`consent_version`), counted: Tuwunel has neither, so those users import as
+  ordinary users, and its `registration_terms` ask only at registration.
+- Media protected from quarantine (`safe_from_quarantine`), counted: Tuwunel
+  has no quarantine. Quarantined files themselves are left out, one line
+  each: Tuwunel can't block a file, so serving it would undo the quarantine.
+  With `media.allow_legacy` on, media Synapse served only over authenticated
+  media is counted too, since Tuwunel then serves it without a login.
 - Restrictions Tuwunel has no exact equivalent for, mapped to the closest one:
   a shadow-banned user is suspended (they can read, but their sends fail
   visibly), and a user awaiting registration approval is locked until an

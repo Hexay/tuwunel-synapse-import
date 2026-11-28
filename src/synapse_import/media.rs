@@ -1,6 +1,9 @@
 //! Media uploaded to this server, under the MXC URIs rooms and profiles already
 //! point at. Thumbnails are left behind: tuwunel generates them again on
-//! demand. Remote media is in `remote_media`.
+//! demand. Remote media is in `remote_media`. Quarantined files are skipped:
+//! tuwunel can't block a file, so serving it would undo the quarantine.
+
+mod flags;
 
 use std::{
 	collections::HashSet,
@@ -61,7 +64,7 @@ pub(super) async fn import(
 	}
 
 	copied.finish(report);
-	Ok(())
+	flags::report(services, source, report).await
 }
 
 async fn import_media(

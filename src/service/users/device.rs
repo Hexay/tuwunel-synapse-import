@@ -31,8 +31,10 @@ use tuwunel_core::{
 };
 use tuwunel_database::{Cbor, Deserialized, Ignore, Interfix, Json, Txn};
 
+use self::imported_refresh::KEPT_PREDECESSOR;
 use super::DeviceListChange;
 
+mod imported_refresh;
 #[cfg(test)]
 mod imported_refresh_tests;
 
@@ -991,8 +993,7 @@ pub async fn classify_refresh_token(&self, presented: &str) -> RefreshToken {
 		.as_secs()
 		.saturating_sub(spent_at);
 
-	let grace = grace_window != 0
-		&& elapsed <= grace_window
+	let grace = (spent_at == KEPT_PREDECESSOR || (grace_window != 0 && elapsed <= grace_window))
 		&& current.as_deref() == Some(successor.as_str());
 
 	// A successor that no longer resolves makes this unknown, as presenting it would.
