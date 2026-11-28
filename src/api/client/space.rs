@@ -28,7 +28,7 @@ use tuwunel_service::{
 		short::ShortRoomId,
 		spaces::{
 			Accessibility, Identifier, PaginationToken, get_parent_children_via,
-			is_summary_serializable, summary_to_chunk,
+			is_summary_serializable, retain_suggested, summary_to_chunk,
 		},
 	},
 };
@@ -257,6 +257,7 @@ pub async fn get_client_hierarchy(
 				.is_none()
 				.then_some(summary)
 				.filter(is_summary_serializable)
+				.map(|summary| retain_suggested(summary, suggested_only))
 				.map(summary_to_chunk)
 		})
 		.take(limit)

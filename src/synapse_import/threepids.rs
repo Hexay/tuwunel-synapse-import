@@ -10,6 +10,7 @@ use super::{
 	mas::Mas,
 	source::{Source, user_id},
 };
+use crate::source::Row;
 
 pub(super) async fn import(
 	services: &Services,
@@ -17,19 +18,7 @@ pub(super) async fn import(
 	mas: Option<&Mas>,
 	report: &mut Report,
 ) -> Result {
-	let rows = match mas {
-		| Some(mas) => mas.emails(services).await?,
-		| None =>
-			source
-				.rows(
-					"SELECT user_id, medium, address, validated_at, added_at FROM \
-					 user_threepids ORDER BY user_id",
-					&[],
-				)
-				.await?,
-	};
-
-	for row in rows {
+	for row in synapse_threepids(services, source, mas).await? {
 		let Some(user_id) = report.keep("user_threepids", user_id(&row, 0)) else {
 			continue;
 		};
@@ -85,8 +74,28 @@ pub(super) async fn import(
 	Ok(())
 }
 
+/// (user_id, medium, address, validated_at, added_at), from MAS when it holds
+/// the accounts.
+pub(super) async fn synapse_threepids(
+	services: &Services,
+	source: &Source,
+	mas: Option<&Mas>,
+) -> Result<Vec<Row>> {
+	match mas {
+		| Some(mas) => mas.emails(services).await,
+		| None =>
+			source
+				.rows(
+					"SELECT user_id, medium, address, validated_at, added_at FROM \
+					 user_threepids ORDER BY user_id",
+					&[],
+				)
+				.await,
+	}
+}
+
 /// A negative timestamp, which Synapse never writes, becomes the epoch.
-fn timestamp(millis: i64) -> MilliSecondsSinceUnixEpoch {
+pub(super) fn timestamp(millis: i64) -> MilliSecondsSinceUnixEpoch {
 	MilliSecondsSinceUnixEpoch(UInt::try_from(millis).unwrap_or_default())
 }
 

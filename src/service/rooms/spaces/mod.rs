@@ -4,6 +4,8 @@ mod local;
 mod pagination_token;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_suggested;
 
 use std::{fmt::Debug, sync::Arc};
 
@@ -256,6 +258,21 @@ pub fn get_parent_children_via(
 		.filter_map(move |ChildEvent { state_key, content, .. }: _| {
 			(content.suggested || !suggested_only).then_some((state_key, content.via.into_iter()))
 		})
+}
+
+/// With `suggested_only`, `children_state` lists only the suggested children,
+/// as Synapse's does.
+#[must_use]
+pub fn retain_suggested(mut parent: ParentSummary, suggested_only: bool) -> ParentSummary {
+	if suggested_only {
+		parent.children_state.retain(|child| {
+			child
+				.deserialize()
+				.is_ok_and(|ChildEvent { content, .. }| content.suggested)
+		});
+	}
+
+	parent
 }
 
 /// Here because cannot implement `From` across ruma-federation-api and

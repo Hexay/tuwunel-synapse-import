@@ -213,6 +213,24 @@ async fn set_pusher_post(
 	action: &PusherAction,
 	pusher: &Pusher,
 ) -> Result {
+	self.check_pusher(sender, pusher).await?;
+
+	let pushkey = pusher.ids.pushkey.as_str();
+	self.put_pusher(sender, pushkey, action).await;
+
+	self.db
+		.pushkey_deviceid
+		.insert(pushkey, sender_device);
+
+	self.forget_sent_badge(sender, pushkey);
+
+	Ok(())
+}
+
+/// Whether `set_pusher` would store this pusher for `sender`; the refusal
+/// says why not.
+#[implement(Service)]
+pub async fn check_pusher(&self, sender: &UserId, pusher: &Pusher) -> Result {
 	let pushkey = pusher.ids.pushkey.as_str();
 
 	if pushkey.len() > 512 {
@@ -235,14 +253,6 @@ async fn set_pusher_post(
 	if matches!(pusher.kind, PusherKind::Email(_)) {
 		self.check_email_pusher(sender, pushkey).await?;
 	}
-
-	self.put_pusher(sender, pushkey, action).await;
-
-	self.db
-		.pushkey_deviceid
-		.insert(pushkey, sender_device);
-
-	self.forget_sent_badge(sender, pushkey);
 
 	Ok(())
 }

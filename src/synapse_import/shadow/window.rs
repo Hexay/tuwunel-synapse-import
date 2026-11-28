@@ -36,7 +36,7 @@ impl Window {
 		watermark: &Watermark,
 	) -> Result<Self> {
 		let since = Since {
-			stream: watermark.events_max.saturating_sub(SLACK),
+			stream: events_since(watermark.events_max, watermark.events_persisted),
 			ex_outlier: watermark.ex_outlier_max.saturating_sub(SLACK),
 		};
 
@@ -74,7 +74,29 @@ impl Window {
 	}
 
 	pub(crate) fn has(&self, room_id: &RoomId) -> bool { self.rooms.contains(room_id) }
+}
 
+/// Where a delta reads the events stream from: below anything a writer may
+/// still have had in flight, which for a lagging writer of several (Synapse
+/// workers' `stream_writers.events`) can be further back than the slack.
+pub(super) fn events_since(events_max: i64, persisted: Option<i64>) -> i64 {
+	let slack = events_max.saturating_sub(SLACK);
+	persisted.map_or(slack, |persisted| slack.min(persisted))
+}
+
+/// The lowest position any events writer has reported fully persisted; every
+/// event below it was committed when the snapshot was taken.
+pub(super) async fn persisted_position(source: &Source) -> Result<Option<i64>> {
+	let rows = source
+		.rows("SELECT min(stream_id) FROM stream_positions WHERE stream_name = 'events'", &[])
+		.await?;
+
+	Ok(rows
+		.first()
+		.and_then(|row| row.get::<_, Option<i64>>(0)))
+}
+
+impl Window {
 	/// Recorded before the room's import, which may append every event of its
 	/// window and stop before resetting its current state and extremities.
 	pub(crate) fn enter(services: &Services, room_id: &RoomId) {
@@ -148,7 +170,34 @@ pub(crate) async fn held(services: &Services, event_id: &str, outlier: bool) -> 
 
 #[cfg(test)]
 mod tests {
-	use super::Since;
+	use super::{super::super::source::TempDb, SLACK, Since, events_since, persisted_position};
+
+	#[tokio::test]
+	async fn a_lagging_event_writer_moves_the_window_back() {
+		let db = TempDb::new(
+			"writers",
+			"CREATE TABLE stream_positions (stream_name TEXT, instance_name TEXT, stream_id \
+			 BIGINT);
+			 INSERT INTO stream_positions VALUES ('events', 'persister1', 50000), ('events', \
+			 'persister2', 30000), ('to_device', 'persister1', 10);",
+		);
+
+		let persisted = persisted_position(&db.source().await)
+			.await
+			.expect("the query runs");
+		assert_eq!(persisted, Some(30_000), "the lowest events writer");
+		assert_eq!(events_since(50_000, persisted), 30_000, "behind persister2, not the slack");
+		assert_eq!(
+			events_since(50_000, Some(49_990)),
+			50_000 - SLACK,
+			"the slack when writers keep up"
+		);
+		assert_eq!(
+			events_since(50_000, None),
+			50_000 - SLACK,
+			"a shadow recorded before writers were"
+		);
+	}
 
 	#[test]
 	fn the_window_binds_after_the_callers_parameters() {

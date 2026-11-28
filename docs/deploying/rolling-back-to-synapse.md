@@ -51,12 +51,21 @@ MAS's.
 2. Run the assessment above and read the report.
 3. Apply the SQL to Synapse's database:
    `psql postgresql://synapse@localhost/synapse -f rollback.sql`, or for
-   SQLite `sqlite3 homeserver.db < rollback.sql` (only the PostgreSQL path
-   is tested). Keys whose IDs hold a backslash are left out of the SQL and
-   named in the JSON: delete those by hand.
+   SQLite `sqlite3 homeserver.db < rollback.sql`. Keys whose IDs hold a
+   backslash are left out of the SQL and named in the JSON: delete those by
+   hand.
 4. Start Synapse (and MAS) and point the reverse proxy back at it.
 5. Tell the users in `refreshed_sessions` and `new_sessions` to sign in again,
    and those in `new_users` that their accounts are gone.
+
+The fixture tests this end to end on PostgreSQL and SQLite: after Tuwunel has
+served (refreshed a session, logged in, handed out a device's one-time keys
+and then its fallback key), the SQL is applied and Synapse started on the
+result. Synapse access tokens and passwords still work, Synapse hands out
+none of the claimed keys again and reports the fallback key used, and it
+takes and syncs new messages. What breaks is what the report lists: the
+rotated refresh session and the sessions made on Tuwunel are signed out, and
+the messages sent on Tuwunel aren't there.
 
 Not recoverable by the report: messages, state changes, receipts and account
 data written on Tuwunel; media uploaded to it; room keys backed up on it. Other

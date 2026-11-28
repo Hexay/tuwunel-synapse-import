@@ -30,8 +30,30 @@ token or event left by a shadow import shows as a mismatch):
   sender was erased), that its reference hash still gives its event ID, that
   its hashes and signatures re-verify against the keys either server holds
   (nothing is fetched), and that its whole auth chain is stored;
-- aliases, account data, room tags, push rules, filters, read receipts, and
+- email addresses bound to accounts, with the times they were validated and
+  added; registration tokens, with their uses and limits;
+- each device's queue of to-device messages (room keys sent while it was
+  offline), message by message in order;
+- aliases, account data, room tags, push rules, filters, pushers (and the
+  device each belongs to), read receipts, the `/notifications` list, and
   local media (for a sample, byte for byte).
+
+Registration tokens are checked one way only: Tuwunel's only listing of its
+tokens deletes the expired ones as it goes, and verify writes nothing.
+
+## Checking Tuwunel's own database
+
+Verify compares the two servers; Tuwunel's integrity checks look for
+inconsistencies inside Tuwunel's database alone (index entries without their
+rows, and the like). Run them once after the import, before the first start:
+
+```bash
+tuwunel -c tuwunel.toml --maintenance --execute "integrity check" --execute "server shutdown"
+```
+
+or later as `!admin integrity check` in the admin room. Each check prints
+`clean` or what it found; `!admin integrity list` names them. A finding is
+worth reporting with the import's report and verify summary.
 
 `--import-verify-sample N` sets the events per room checked in depth, and the
 media files compared byte for byte (default 32; 0 checks every one), and
@@ -124,6 +146,16 @@ doesn't flag them: notifications Synapse dropped once read, deleted
 registration tokens, rooms unblocked, and room keys deleted from a backup
 version that still exists. Where they matter, repeat them on Tuwunel.
 
+## For your users
+
+- *Will I lose my encrypted messages?* No. Devices stay logged in with their
+  keys, room keys sent to a device while it was offline are still delivered,
+  and key backups carry over, so whatever a device could decrypt before it
+  can decrypt after. A new login restores keys from the backup, as on
+  Synapse.
+- *Do I have to log in again?* No, unless your session used a refresh token
+  and the server is rolled back to Synapse afterwards.
+
 ## Differences clients may notice
 
 The data comes across; these are places where Tuwunel itself behaves
@@ -149,3 +181,7 @@ differently from Synapse:
   `allow_device_name_lookup_over_federation` off, sent no name at all.
 - Only `/messages` accepts Synapse's pagination tokens; `/context`,
   `/relations` and threads take Tuwunel's own.
+- A space's `/hierarchy` lists the same rooms in the same order, with the same
+  children, for each user, with `max_depth` and with
+  `suggested_only`. A public room's summary leaves `join_rule` out, which
+  the spec reads as public.
