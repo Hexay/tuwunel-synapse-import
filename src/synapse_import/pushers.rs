@@ -49,6 +49,10 @@ pub(super) async fn import(services: &Services, source: &Source, report: &mut Re
 			.device_exists(&user_id, &device_id)
 			.await
 		{
+			report.skip(format!(
+				"{user_id} pusher {pushkey}: its session {device_id} wasn't imported; the app \
+				 registers it again on its next sign-in"
+			));
 			continue;
 		}
 

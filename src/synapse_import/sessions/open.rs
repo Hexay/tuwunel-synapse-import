@@ -5,11 +5,19 @@ use std::time::Duration;
 
 use ruma::{DeviceId, MilliSecondsSinceUnixEpoch, UserId};
 use tuwunel_core::Result;
-use tuwunel_service::{Services, users::device::refresh_token_key};
+use tuwunel_service::{
+	Services,
+	users::device::{TOKEN_LENGTH, refresh_token_key},
+};
 
-use super::{Token, last_seen};
+use super::{Predecessor, Token, last_seen};
 use crate::source::Row;
 
+type Access<'a> = (Option<&'a str>, Option<Duration>);
+
+/// Opens the session on its newest tokens. A refresh Synapse hasn't seen used
+/// first opens it on the tokens that refresh replaced, so tuwunel keeps the
+/// older access token too, and its refresh token stays exchangeable.
 pub(super) async fn open(
 	services: &Services,
 	row: &Row,
@@ -17,15 +25,47 @@ pub(super) async fn open(
 	device_id: &DeviceId,
 	token: Option<&Token>,
 ) -> Result {
-	let display_name: Option<String> = row.get(2);
 	let access = token.map_or((None, None), |token| {
-		(Some(token.token.as_str()), token.valid_until_ms.map(expires_in))
+		access_with_expiry(&token.token, token.valid_until_ms)
 	});
 
 	let refresh = token
 		.and_then(|token| token.refresh.as_deref())
 		.map(refresh_token_key);
 
+	let predecessor = token
+		.and_then(|token| token.predecessor.as_ref())
+		.filter(|predecessor| refresh.is_some() && !predecessor.refresh.is_empty());
+
+	if let Some(earlier) = predecessor.and_then(earlier_access) {
+		open_with(services, row, user_id, device_id, earlier, None).await?;
+	}
+
+	open_with(services, row, user_id, device_id, access, refresh.as_deref()).await?;
+
+	match predecessor {
+		| Some(predecessor) =>
+			services
+				.users
+				.keep_predecessor_refresh_token(
+					user_id,
+					device_id,
+					&refresh_token_key(&predecessor.refresh),
+				)
+				.await,
+		| None => Ok(()),
+	}
+}
+
+async fn open_with(
+	services: &Services,
+	row: &Row,
+	user_id: &UserId,
+	device_id: &DeviceId,
+	access: Access<'_>,
+	refresh: Option<&str>,
+) -> Result {
+	let display_name: Option<String> = row.get(2);
 	if !services
 		.users
 		.device_exists(user_id, device_id)
@@ -37,7 +77,7 @@ pub(super) async fn open(
 				user_id,
 				Some(device_id),
 				access,
-				refresh.as_deref(),
+				refresh,
 				display_name.as_deref(),
 				last_seen::ip(row),
 			)
@@ -57,10 +97,23 @@ pub(super) async fn open(
 		| (Some(access), expires_in) =>
 			services
 				.users
-				.set_access_token(user_id, device_id, access, expires_in, refresh.as_deref())
+				.set_access_token(user_id, device_id, access, expires_in, refresh)
 				.await,
 		| (None, _) => Ok(()),
 	}
+}
+
+/// The replaced access token, if Synapse still has one tuwunel accepts.
+fn earlier_access(predecessor: &Predecessor) -> Option<Access<'_>> {
+	predecessor
+		.token
+		.as_deref()
+		.filter(|token| token.len() >= TOKEN_LENGTH)
+		.map(|token| access_with_expiry(token, predecessor.valid_until_ms))
+}
+
+fn access_with_expiry(token: &str, valid_until_ms: Option<i64>) -> Access<'_> {
+	(Some(token), valid_until_ms.map(expires_in))
 }
 
 /// An expired token still imports; it just fails as it would have on Synapse.

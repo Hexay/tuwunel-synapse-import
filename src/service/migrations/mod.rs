@@ -111,6 +111,10 @@ pub(crate) const ADOPT_ACCOUNT_STATUS: &str = "adopt_foreign_account_status";
 
 pub(crate) const ADOPT_EMAIL_BINDINGS: &str = "adopt_foreign_email_bindings";
 
+/// Stamped once refresh tokens imported from Synapse or MAS before they were
+/// stored under `refresh_token_key` have been moved there.
+const PREFIX_FOREIGN_REFRESH_TOKENS: &str = "prefix_foreign_refresh_tokens";
+
 /// Stamped once the media directory names files by their sha256 names.
 ///
 /// The rename from the legacy names and the Conduit media import both stamp it,
@@ -160,7 +164,7 @@ enum Rerun {
 /// Stamped together on a fresh database, so this list is also what an integrity
 /// check of the schema expects to find. A step gated on a foreign source has no
 /// place here, because a native database never runs it.
-pub(crate) const MARKERS: [&str; 21] = [
+pub(crate) const MARKERS: [&str; 22] = [
 	SHA256_MEDIA,
 	FIX_PDU_MISSING_ROOM_ID,
 	"fix_bad_double_separator_in_state_cache",
@@ -182,6 +186,7 @@ pub(crate) const MARKERS: [&str; 21] = [
 	token_expiry::ADOPT_MARKER,
 	redactions::MARKER,
 	REBUILD_LIVE_THREAD_ACTIVITY,
+	PREFIX_FOREIGN_REFRESH_TOKENS,
 ];
 
 /// How the repair of each integrity check is scheduled, or why it cannot be.
@@ -550,6 +555,14 @@ pub(crate) async fn migrate(services: &Services, foreign_lineage: bool) -> Resul
 	.await?;
 
 	until_finished(services, token_expiry::ADOPT_MARKER, migrate_token_expiry).await?;
+
+	run_once(services, PREFIX_FOREIGN_REFRESH_TOKENS, async |services: &Services| {
+		let moved = services.users.prefix_foreign_refresh_tokens().await?;
+		info!(moved, "Stored imported refresh tokens under their refresh token key");
+
+		Ok(())
+	})
+	.await?;
 
 	run_once(services, redactions::MARKER, restore_redactions).await?;
 

@@ -6,6 +6,124 @@ use tuwunel_core::{Result, config::Figment};
 use super::{REFRESH_TOKEN_PREFIX, RefreshToken, refresh_token_key};
 use crate::test_utils::fixture;
 
+const HOUR: Option<Duration> = Some(Duration::from_hours(1));
+
+/// Synapse mid-rotation: a refresh issued A2/R2, which the client never used.
+/// With no grace window, R1 is a reuse until it is kept, then exchanges for
+/// R2 until R2 itself rotates.
+#[tokio::test]
+async fn kept_predecessor_refreshes_until_its_successor_rotates() -> Result {
+	let config = Figment::new().merge(("authentication.refresh_token.reuse_grace", 0));
+	let Some(fixture) = fixture(config).await? else {
+		return Ok(());
+	};
+
+	let users = &fixture.services.users;
+	let user_id = user_id!("@rotating:localhost");
+	let device_id = device_id!("MIDROTATE");
+	let (r1, r2) = ("syr_cm90YXRpbmc_PredecessorToken_1abcde", "syr_cm90YXRpbmc_SuccessorToken_2abcdef");
+	users.create(user_id, None, None).await?;
+	users
+		.create_device(
+			user_id,
+			Some(device_id),
+			(Some("syt_cm90YXRpbmc_PredecessorAccess_1abc"), HOUR),
+			Some(&refresh_token_key(r1)),
+			None,
+			None,
+		)
+		.await?;
+	users
+		.set_access_token(
+			user_id,
+			device_id,
+			"syt_cm90YXRpbmc_SuccessorAccess_2abcd",
+			HOUR,
+			Some(&refresh_token_key(r2)),
+		)
+		.await?;
+
+	let spent = users.classify_refresh_token(r1).await;
+	assert!(spent.reused(), "without the grace window, a replaced token is a reuse");
+
+	users
+		.keep_predecessor_refresh_token(user_id, device_id, &refresh_token_key(r1))
+		.await?;
+
+	let kept = users.classify_refresh_token(r1).await;
+	assert!(kept.exchangeable() && !kept.reused(), "the kept predecessor isn't exchangeable");
+
+	let (access, expires_in) = users.generate_access_token(true);
+	let refreshed = users
+		.rotate_refresh_token(&kept, r1, (&access, expires_in), ready(Ok(())))
+		.await?;
+
+	assert_eq!(refreshed, refresh_token_key(r2), "the predecessor didn't hand back its successor");
+	users.find_from_access_token(&access).await?;
+
+	let current = users.classify_refresh_token(r2).await;
+	let (access, expires_in) = users.generate_access_token(true);
+	users
+		.rotate_refresh_token(&current, r2, (&access, expires_in), ready(Ok(())))
+		.await?;
+
+	let after = users.classify_refresh_token(r1).await;
+	assert!(matches!(after, RefreshToken::Unknown), "the predecessor outlived its successor");
+
+	Ok(())
+}
+
+/// What imports wrote before `refresh_token_key`: the bare token as stored key.
+#[tokio::test]
+async fn bare_foreign_refresh_tokens_move_under_their_key() -> Result {
+	let Some(fixture) = fixture(Figment::new()).await? else {
+		return Ok(());
+	};
+
+	let users = &fixture.services.users;
+	let user_id = user_id!("@prerebase:localhost");
+	let device_id = device_id!("PREREBASE");
+	let bare = "syr_cHJlcmViYXNl_BareRefreshToken_3abcd";
+	users.create(user_id, None, None).await?;
+	users
+		.create_device(
+			user_id,
+			Some(device_id),
+			(Some("syt_cHJlcmViYXNl_PreRebaseAccess_3abcd"), HOUR),
+			None,
+			None,
+			None,
+		)
+		.await?;
+	users
+		.db
+		.token_userdeviceid
+		.raw_put(bare, (user_id, device_id, None::<u64>));
+	users
+		.db
+		.userdeviceid_refresh
+		.put_raw((user_id, device_id), bare);
+
+	users
+		.find_from_access_token(bare)
+		.await
+		.expect("the bare refresh token works as an access token before the move");
+	let before = users.classify_refresh_token(bare).await;
+	assert!(matches!(before, RefreshToken::Unknown), "a bare token refreshed before the move");
+
+	assert_eq!(users.prefix_foreign_refresh_tokens().await?, 1);
+	assert_eq!(users.prefix_foreign_refresh_tokens().await?, 0, "a second pass moved more");
+
+	users
+		.find_from_access_token(bare)
+		.await
+		.expect_err("a moved refresh token is no bearer token");
+	let after = users.classify_refresh_token(bare).await;
+	assert!(matches!(after, RefreshToken::Current { .. }), "the moved token doesn't refresh");
+
+	Ok(())
+}
+
 #[test]
 fn refresh_token_key_prefixes_only_foreign_tokens() {
 	assert!(matches!(refresh_token_key("refresh_abc"), Cow::Borrowed("refresh_abc")));

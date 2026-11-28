@@ -27,6 +27,12 @@ mod client;
 mod fixture;
 mod timeline;
 
+#[path = "client/get.rs"]
+mod get;
+
+#[path = "import_effects/sticky.rs"]
+mod sticky;
+
 const ADMIN_TOKEN: &str = "import-effects-admin-access-token";
 const READER_TOKEN: &str = "import-effects-reader-access-token";
 
