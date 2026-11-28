@@ -25,6 +25,10 @@ pub struct Server {
 
 	_tracing_flame_guard: TracingFlameGuard,
 
+	/// --serve-unfinished-import: serve a database an import didn't finish.
+	#[cfg(feature = "synapse_import")]
+	pub serve_unfinished_import: bool,
+
 	#[cfg(feature = "sentry_telemetry")]
 	_sentry_guard: Option<::sentry::ClientInitGuard>,
 
@@ -82,6 +86,9 @@ pub fn new(args: Option<&Args>, runtime: Option<&Runtime>) -> Result<Arc<Self>, 
 		services: None.into(),
 
 		_tracing_flame_guard: tracing_flame_guard,
+
+		#[cfg(feature = "synapse_import")]
+		serve_unfinished_import: args.serve_unfinished_import,
 
 		#[cfg(feature = "sentry_telemetry")]
 		_sentry_guard: sentry_guard,

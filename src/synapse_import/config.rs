@@ -85,6 +85,16 @@ pub(super) struct PasswordConfig {
 #[derive(Debug, Default, Deserialize)]
 pub(super) struct ExperimentalFeatures {
 	pub(super) msc3861: Option<Value>,
+	#[serde(default)]
+	msc3866: Msc3866,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct Msc3866 {
+	#[serde(default)]
+	enabled: bool,
+	#[serde(default)]
+	require_approval_for_new_accounts: bool,
 }
 
 impl SynapseConfig {
@@ -164,6 +174,13 @@ impl SynapseConfig {
 			.as_ref()?
 			.system_mxid_localpart
 			.as_deref()
+	}
+
+	/// Whether Synapse refuses logins of users whose `approved` is false: only
+	/// with MSC3866 on (synapse/rest/client/login.py `_require_approval`).
+	pub(super) fn requires_approval(&self) -> bool {
+		let msc3866 = &self.experimental_features.msc3866;
+		msc3866.enabled && msc3866.require_approval_for_new_accounts
 	}
 
 	/// Whether logins are delegated to the Matrix Authentication Service,

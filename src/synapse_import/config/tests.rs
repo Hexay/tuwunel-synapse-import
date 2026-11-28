@@ -63,6 +63,18 @@ fn delegation_to_mas_in_either_form() {
 }
 
 #[test]
+fn approval_is_required_only_with_msc3866_and_its_flag() {
+	let msc3866 = |body: &str| config(&format!("experimental_features:\n  msc3866:\n{body}"));
+	assert!(!config("").requires_approval());
+	assert!(!msc3866("    enabled: true\n").requires_approval());
+	assert!(!msc3866("    require_approval_for_new_accounts: true\n").requires_approval());
+	assert!(
+		msc3866("    enabled: true\n    require_approval_for_new_accounts: true\n")
+			.requires_approval()
+	);
+}
+
+#[test]
 fn debug_hides_the_pepper() {
 	let config = config("password_config:\n  pepper: secret-pepper\n");
 	assert_eq!(config.password_config.pepper.as_deref(), Some("secret-pepper"));

@@ -3,9 +3,21 @@ use std::time::Duration;
 use ruma::{OneTimeKeyAlgorithm, api::client::sync::sync_events::DeviceLists, owned_user_id};
 
 use super::{
-	ListId, Request, Response, config_change_needs_position, is_empty_response, poll_timeout,
+	ListId, Request, Response, config_change_needs_position, is_empty_response, parse_pos,
+	poll_timeout,
 	response::{E2EE, Extensions},
 };
+
+#[test]
+fn a_foreign_pos_is_unknown_not_fresh() {
+	assert_eq!(parse_pos(None).ok(), Some(0));
+	assert_eq!(parse_pos(Some("")).ok(), Some(0));
+	assert_eq!(parse_pos(Some("42")).ok(), Some(42));
+
+	let synapse = parse_pos(Some("5/s2633508_17_338_6732159_1082514_541479_274711_265584_1_379"))
+		.expect_err("a Synapse pos is refused");
+	assert!(matches!(synapse.kind(), ruma::api::error::ErrorKind::UnknownPos), "{synapse}");
+}
 
 #[test]
 fn one_time_key_counts_alone_are_empty() {

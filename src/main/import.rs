@@ -9,7 +9,8 @@ use std::{
 	time::Duration,
 };
 
-use tuwunel_core::{Err, Error, Result, err};
+use tuwunel_core::{Err, Error, Result, err, warn};
+use tuwunel_service::Services;
 use tuwunel_synapse_import::{self as synapse_import, Import, verify};
 
 use crate::{Args, Runtime, Server, async_run, async_start, async_stop};
@@ -152,6 +153,20 @@ pub fn exec_if_requested(server: &Arc<Server>, runtime: &Runtime, args: &Args) -
 	}
 
 	Ok(true)
+}
+
+/// Refuses to serve a database a Synapse import didn't finish, unless
+/// --serve-unfinished-import allows it.
+pub fn refuse_unfinished(services: &Services, allowed: bool) -> Result {
+	match synapse_import::unfinished(services) {
+		| Some(why) if !allowed =>
+			Err!("Not serving: {why}. To serve it anyway, start with --serve-unfinished-import."),
+		| Some(why) => {
+			warn!("Serving an unfinished Synapse import (--serve-unfinished-import): {why}");
+			Ok(())
+		},
+		| None => Ok(()),
+	}
 }
 
 fn remove_dry_run_database(path: &Path) -> Result {

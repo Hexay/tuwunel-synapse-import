@@ -211,8 +211,8 @@ pub struct Args {
 
 	#[cfg(feature = "synapse_import")]
 	/// Import while Synapse still runs, from one consistent snapshot of its
-	/// database, recording where its streams stood. Don't start tuwunel on
-	/// this database: at cutover, stop Synapse and run --import-delta.
+	/// database, recording where its streams stood. tuwunel won't serve this
+	/// database until, at cutover, Synapse is stopped and --import-delta run.
 	#[arg(
 		long,
 		requires = "import_synapse",
@@ -296,6 +296,13 @@ pub struct Args {
 	/// Picks the verification's sample; the same seed checks the same events.
 	#[arg(long, default_value = "tuwunel")]
 	pub import_verify_seed: String,
+
+	#[cfg(feature = "synapse_import")]
+	/// Serve a database a Synapse import started in but didn't finish: a
+	/// shadow import before its --import-delta, or an import that stopped
+	/// partway. Refused without it.
+	#[arg(long, conflicts_with = "import_synapse")]
+	pub serve_unfinished_import: bool,
 
 	/// Execute console command automatically after startup.
 	#[arg(long)]
