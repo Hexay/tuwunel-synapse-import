@@ -178,10 +178,9 @@ impl StateGroups {
 			.await;
 
 		let prevs = prev_groups(source, pdu).await?;
-		match self.choose_before(after, key, event, &prevs)? {
-			| None => self.member_before(services, pdu, after, key).await,
-			| chosen => Ok(chosen),
-		}
+		let chosen = self.choose_before(after, key, event, &prevs)?;
+		self.or_member_before(chosen, services, pdu, after, key)
+			.await
 	}
 
 	fn choose_before(

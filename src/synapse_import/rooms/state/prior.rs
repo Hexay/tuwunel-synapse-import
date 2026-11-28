@@ -15,16 +15,18 @@ use tuwunel_service::{
 use super::{Before, StateGroups};
 
 impl StateGroups {
-	/// `None` for any other event, or when an auth event isn't stored.
-	pub(super) async fn member_before(
+	/// `chosen` if the groups gave it; else `None` for any other event, or
+	/// when an auth event isn't stored.
+	pub(super) async fn or_member_before(
 		&mut self,
+		chosen: Option<Before>,
 		services: &Services,
 		pdu: &PduEvent,
 		after: i64,
 		key: ShortStateKey,
 	) -> Result<Option<Before>> {
-		if *pdu.kind() != TimelineEventType::RoomMember {
-			return Ok(None);
+		if chosen.is_some() || *pdu.kind() != TimelineEventType::RoomMember {
+			return Ok(chosen);
 		}
 
 		let Some(prior) = prior_membership(services, pdu).await else {
@@ -43,7 +45,12 @@ async fn prior_membership(services: &Services, pdu: &PduEvent) -> Option<Option<
 		let event = services.timeline.get_pdu(auth).await.ok()?;
 		if *event.kind() == TimelineEventType::RoomMember && event.state_key() == pdu.state_key()
 		{
-			return Some(Some(services.short.get_or_create_shorteventid(auth).await));
+			return Some(Some(
+				services
+					.short
+					.get_or_create_shorteventid(auth)
+					.await,
+			));
 		}
 	}
 
