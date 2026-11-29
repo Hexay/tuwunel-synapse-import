@@ -180,6 +180,14 @@ fn store(services: &Services, watermark: &Watermark) -> Result {
 
 pub(super) fn finish_shadow(services: &Services) { stamp(services, SHADOW_MARKER); }
 
+/// Synapse's last event position when the shadow import began, if there was
+/// one.
+pub(super) fn events_max(services: &Services) -> Option<i64> {
+	watermark(services)
+		.ok()
+		.map(|watermark| watermark.events_max)
+}
+
 fn watermark(services: &Services) -> Result<Watermark> {
 	let json = services.db["global"]
 		.get_blocking(WATERMARK.as_bytes())

@@ -98,7 +98,8 @@ pub use self::{
 
 const STARTED_MARKER: &str = "synapse_import";
 const FINISHED_MARKER: &str = "synapse_import_finished";
-/// The notification list is indexed by room (`pusher::index_notifications`).
+/// The notification list is indexed by room (`pusher::index_notifications`):
+/// from the start of a new import, or by a later run over an older binary's.
 const INDEXED_MARKER: &str = "synapse_import_notifications_indexed";
 
 /// Runs a phase unless an earlier run already stamped it done.
@@ -143,6 +144,9 @@ pub async fn import(services: &Services, import: &Import) -> Result<Report> {
 		preflight::check(services, &config, &source, mas, resuming, live_ok).await?;
 	warnings.extend(old_keys::scan_or_reuse(services, &source, &config, import.delta).await?);
 	stamp(services, STARTED_MARKER);
+	if !resuming {
+		stamp(services, INDEXED_MARKER);
+	}
 
 	let mut report = Report {
 		dry_run: import.dry_run,

@@ -49,11 +49,20 @@ pub(super) fn list_sql() -> &'static str {
 	 (SELECT name FROM users) ORDER BY a.stream_ordering"
 }
 
-/// `list_sql`'s rows in the room `$1`.
+/// `list_sql`'s rows in the room `$1` past the position `$2`.
 pub(super) fn room_list_sql() -> &'static str {
 	"SELECT a.user_id, a.event_id, a.actions, a.highlight, a.profile_tag, e.received_ts FROM \
 	 event_push_actions a JOIN events e USING (event_id) WHERE a.notif = 1 AND a.room_id = $1 \
-	 AND a.user_id IN (SELECT name FROM users) ORDER BY a.stream_ordering"
+	 AND a.stream_ordering > $2 AND a.user_id IN (SELECT name FROM users) ORDER BY \
+	 a.stream_ordering"
+}
+
+/// The user and event of `list_sql`'s rows in the room `$1` up to the
+/// position `$2`.
+pub(super) fn room_keys_sql() -> &'static str {
+	"SELECT a.user_id, a.event_id FROM event_push_actions a JOIN events e USING (event_id) WHERE \
+	 a.notif = 1 AND a.room_id = $1 AND a.stream_ordering <= $2 AND a.user_id IN (SELECT name \
+	 FROM users) ORDER BY a.stream_ordering"
 }
 
 /// Rows come an event at a time, one per notified member, mostly with the
@@ -138,6 +147,19 @@ pub(super) async fn notified(
 	};
 
 	Ok((user_id, count, notified))
+}
+
+/// Where `notified` lists a `room_keys_sql` row: its user and the event's
+/// count.
+pub(super) async fn listed_at(
+	services: &Services,
+	lookups: &mut Lookups,
+	row: &Row,
+) -> Result<(OwnedUserId, u64)> {
+	let user_id = user_id(row, 0)?;
+	let (_, count) = lookups.place(services, row.get(1)).await?;
+
+	Ok((user_id, count))
 }
 
 /// A push action's actions as Synapse stored them, compressed or not.
