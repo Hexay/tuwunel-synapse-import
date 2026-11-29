@@ -10,7 +10,7 @@ use std::{collections::BTreeMap, pin::pin};
 use futures::TryStreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tuwunel_core::{Result, warn};
+use tuwunel_core::{Result, info, warn};
 use tuwunel_service::Services;
 
 use super::{
@@ -51,8 +51,13 @@ pub(super) async fn scan_or_reuse(
 		.and_then(|json| serde_json::from_slice::<Scan>(&json).ok());
 
 	let warnings = match kept.and_then(|kept| reused(&kept, &keys)) {
-		| Some(warnings) => warnings,
+		| Some(warnings) => {
+			info!("old_signing_keys: the shadow import's scan of events they signed still holds");
+			warnings
+		},
+		| None if keys.is_empty() => Vec::new(),
 		| None => {
+			info!("old_signing_keys: scanning events for signatures after each key's expiry");
 			let server_name = services.globals.server_name().as_str();
 			let scan = scan(source, &keys, server_name).await?;
 			services.db["global"].insert(KEPT.as_bytes(), serde_json::to_vec(&scan)?);
