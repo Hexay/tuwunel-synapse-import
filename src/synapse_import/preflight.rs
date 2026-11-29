@@ -5,7 +5,6 @@
 //! refusal is unit-tested without a server (see `preflight/tests.rs`).
 
 mod media;
-mod old_keys;
 mod problems;
 
 use std::ops::RangeInclusive;
@@ -36,8 +35,7 @@ const MUST_BE_EMPTY: [(&str, &str); 2] = [
 /// Lists every problem at once rather than stopping at the first, and
 /// returns the warnings. A dry run or a shadow import (`live_ok`) may read a
 /// running Synapse: its read-only snapshot is consistent, so what only a live
-/// server causes warns there instead of refusing. A `delta` skips the warnings
-/// its shadow import already gave that cost a scan of every event.
+/// server causes warns there instead of refusing.
 pub(super) async fn check(
 	services: &Services,
 	config: &SynapseConfig,
@@ -45,7 +43,6 @@ pub(super) async fn check(
 	mas: Option<&Mas>,
 	resuming: bool,
 	live_ok: bool,
-	delta: bool,
 ) -> Result<Vec<String>> {
 	let audit = config.audit(source.has_state_db());
 	let (mut problems, mut warnings) = (audit.refusals, audit.warnings);
@@ -58,8 +55,6 @@ pub(super) async fn check(
 	check_auth(services, config, mas, &mut problem, &mut live).await?;
 	let schema = check_source(source, &mut problem, &mut live).await?;
 	check_target(services, source, resuming, &mut problem).await?;
-	let server_name = services.globals.server_name().as_str();
-	warnings.extend(old_keys::expiry_warnings(source, config, server_name, delta).await?);
 	match media::check(services, config, source, providers.as_deref()).await? {
 		| Some(Ok(warning)) => warnings.push(warning),
 		| Some(Err(refusal)) => problem(refusal),

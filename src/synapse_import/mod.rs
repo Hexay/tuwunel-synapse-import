@@ -63,6 +63,7 @@ mod leftovers;
 mod mas;
 mod media;
 mod notifications;
+mod old_keys;
 mod preflight;
 mod presence;
 mod presync;
@@ -136,9 +137,8 @@ pub async fn import(services: &Services, import: &Import) -> Result<Report> {
 
 	// A shadow reads a live Synapse, from one consistent snapshot as a dry run does; not SQLite's.
 	let live_ok = import.dry_run || import.shadow;
-	let warnings =
-		preflight::check(services, &config, &source, mas, resuming, live_ok, import.delta)
-			.await?;
+	let mut warnings = preflight::check(services, &config, &source, mas, resuming, live_ok).await?;
+	warnings.extend(old_keys::scan_or_reuse(services, &source, &config, import.delta).await?);
 	stamp(services, STARTED_MARKER);
 
 	let mut report = Report {
