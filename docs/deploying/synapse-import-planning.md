@@ -30,7 +30,8 @@ The delta's scoped verify took 1.4 s (release; 19.4 to 19.9 s debug)
 against 14.0 s (118 to 133 s) for the full one. One of the 3 rooms it
 entered holds 980,980 of the 982,729 notifications: those from before the
 shadow are compared by who is listed at which event, through the by-room
-index the importer keeps, and only the newer ones in full. A delta without
+index a shadow import keeps (a plain import doesn't write it), and only the
+newer ones in full. A delta without
 `--import-verify` leaves all verifying to a later `--import-verify-only`.
 The delta also ran beside a live Synapse with MAS (a user registered and a
 login made in MAS after the shadow), untimed; it wasn't run at 2.6 GB.
