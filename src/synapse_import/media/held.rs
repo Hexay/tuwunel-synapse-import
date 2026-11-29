@@ -3,10 +3,11 @@
 //! tuwunel reads as its own storage provider named [`SYNAPSE_MEDIA`]. That
 //! provider keeps Synapse's layout: the key is the path below the media store.
 
-use std::{io::ErrorKind, path::Path, sync::Arc};
+use std::{io::ErrorKind, path::Path, pin::pin, sync::Arc};
 
-use tuwunel_core::{Err, Error, Result};
-use tuwunel_service::{Services, storage::Provider};
+use futures::TryStreamExt;
+use tuwunel_core::{Err, Error, Result, err};
+use tuwunel_service::{Services, media::file_parts, storage::Provider};
 
 /// The tuwunel storage provider the import reads Synapse's offloaded media
 /// from; `--translate-synapse-config` writes it from Synapse's S3 provider.
@@ -56,6 +57,34 @@ pub(in super::super) async fn locate(
 		| Err(Error::ObjectStore(object_store::Error::NotFound { .. })) => Ok(None),
 		| Err(e) => Err(e),
 	}
+}
+
+/// Feeds `held`'s bytes to `part`: a local file in parts, a provider object
+/// whole, as the import reads it.
+pub(in super::super) async fn read<F>(
+	services: &Services,
+	held: &Held,
+	path: &Path,
+	mut part: F,
+) -> Result
+where
+	F: FnMut(&[u8]),
+{
+	match held {
+		| Held::Local { .. } => {
+			let mut parts = pin!(file_parts(path.to_owned()));
+			while let Some(bytes) = parts.try_next().await? {
+				part(&bytes);
+			}
+		},
+		| Held::Provider { key, .. } => {
+			let provider =
+				provider(services).ok_or_else(|| err!("no {SYNAPSE_MEDIA} storage provider"))?;
+			part(&provider.get(key).await?);
+		},
+	}
+
+	Ok(())
 }
 
 /// The path below the media store, `/`-separated, as the provider stores it.

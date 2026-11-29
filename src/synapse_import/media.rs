@@ -22,7 +22,7 @@ use tuwunel_service::Services;
 
 pub(super) use self::{
 	copied::Copied,
-	held::{Held, SYNAPSE_MEDIA, locate},
+	held::{Held, SYNAPSE_MEDIA, locate, read},
 };
 use super::{
 	Report, failpoint, presync,

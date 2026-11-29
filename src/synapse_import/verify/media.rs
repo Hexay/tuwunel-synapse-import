@@ -1,19 +1,24 @@
-//! Local media: each upload's metadata, and for a sample, the bytes.
+//! Local media: each upload's metadata, and for a sample, the bytes. Synapse's
+//! file is wherever the import found it: the media store or the synapse_media
+//! storage provider (see `media/held.rs`).
 
 use std::pin::pin;
 
-use futures::{Stream, TryStreamExt};
+use futures::TryStreamExt;
 use md5::{Digest, Md5};
 use ruma::Mxc;
-use tuwunel_core::Result;
-use tuwunel_service::media::file_parts;
+use tuwunel_core::{Result, err};
 
-use super::{super::media::local_content_path, Ctx};
+use super::{
+	super::media::{Held, local_content_path, locate, read},
+	Ctx,
+};
 
 const DOMAIN: &str = "media";
 
 pub(super) async fn verify(ctx: &mut Ctx<'_>) -> Result {
 	let services = ctx.services;
+	let media_store = &ctx.config.media_store_path;
 	let mut rows = pin!(
 		ctx.source
 			.stream(
@@ -36,7 +41,7 @@ pub(super) async fn verify(ctx: &mut Ctx<'_>) -> Result {
 			continue;
 		}
 
-		let path = match local_content_path(&ctx.config.media_store_path, media_id) {
+		let path = match local_content_path(media_store, media_id) {
 			| Ok(path) => path,
 			| Err(e) => {
 				ctx.out.excuse(DOMAIN, media_id, e);
@@ -49,11 +54,11 @@ pub(super) async fn verify(ctx: &mut Ctx<'_>) -> Result {
 			media_id,
 		};
 		let Some(metadata) = services.media.get_metadata(&mxc).await else {
-			if tokio::fs::metadata(&path).await.is_ok() {
-				ctx.out.missing(DOMAIN, media_id, "no such media");
-			} else {
-				ctx.out
-					.excuse(DOMAIN, media_id, "Synapse's file is gone");
+			match absent(&locate(services, media_store, &path).await) {
+				| Some(detail) => ctx.out.missing(DOMAIN, media_id, detail),
+				| None => ctx
+					.out
+					.excuse(DOMAIN, media_id, "Synapse's file is gone"),
 			}
 			continue;
 		};
@@ -74,7 +79,16 @@ pub(super) async fn verify(ctx: &mut Ctx<'_>) -> Result {
 		let sample = ctx.options.sample;
 		if sample == 0 || compared < sample {
 			compared = compared.saturating_add(1);
-			let synapse = digest(file_parts(path.clone())).await;
+			let synapse = match locate(services, media_store, &path).await {
+				| Ok(Some(held)) => {
+					let mut hashed = Hashed::default();
+					read(services, &held, &path, |part| hashed.update(part))
+						.await
+						.map(|()| hashed.finish())
+				},
+				| Ok(None) => Err(err!("in neither the media store nor synapse_media")),
+				| Err(e) => Err(e),
+			};
 			let mut stored = Hashed::default();
 			let tuwunel = services
 				.media
@@ -102,6 +116,17 @@ pub(super) async fn verify(ctx: &mut Ctx<'_>) -> Result {
 	Ok(())
 }
 
+/// For an upload tuwunel has no media for: why it's missing, or `None` when
+/// Synapse has no file for it anywhere either. A file that can't be looked up
+/// counts as missing: nothing shows it was left behind on purpose.
+fn absent(held: &Result<Option<Held>>) -> Option<String> {
+	match held {
+		| Ok(Some(_)) => Some("no such media".to_owned()),
+		| Ok(None) => None,
+		| Err(e) => Some(format!("no such media, and Synapse's file can't be looked up: {e}")),
+	}
+}
+
 /// Length and MD5 of a file read in parts, so a large one is never held whole.
 #[derive(Default)]
 struct Hashed {
@@ -118,14 +143,16 @@ impl Hashed {
 	fn finish(self) -> (usize, Vec<u8>) { (self.length, self.md5.finalize().to_vec()) }
 }
 
-async fn digest<T: AsRef<[u8]>>(
-	parts: impl Stream<Item = Result<T>>,
-) -> Result<(usize, Vec<u8>)> {
-	let mut parts = pin!(parts);
-	let mut hashed = Hashed::default();
-	while let Some(part) = parts.try_next().await? {
-		hashed.update(part.as_ref());
-	}
+#[cfg(test)]
+mod tests {
+	use super::{Held, absent, err};
 
-	Ok(hashed.finish())
+	#[test]
+	fn an_upload_synapse_still_holds_anywhere_is_missing() {
+		let provider = Held::Provider { key: "local_content/ab/cd/ef".into(), length: 3 };
+		assert!(absent(&Ok(Some(provider))).is_some(), "only in the provider");
+		assert!(absent(&Ok(Some(Held::Local { length: 3 }))).is_some(), "on disk");
+		assert!(absent(&Err(err!("throttled"))).is_some(), "lookup failed");
+		assert!(absent(&Ok(None)).is_none(), "in no store: excused");
+	}
 }
