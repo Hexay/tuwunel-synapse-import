@@ -41,7 +41,9 @@ pub(super) async fn expiry_warnings(
 		.map(|(key_id, _)| format!("%\"{key_id}\"%"))
 		.collect();
 	let mut params: Vec<&dyn Param> = vec![&earliest];
-	params.extend(mentions.iter().map(|mention| mention as &dyn Param));
+	for mention in &mentions {
+		params.push(mention);
+	}
 	let mut rows = pin!(source.stream(&scan_sql(keys.len()), &params).await?);
 
 	let mut late = vec![(0_usize, i64::MIN); keys.len()];
