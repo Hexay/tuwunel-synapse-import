@@ -7,24 +7,34 @@ use bytes::{Bytes, BytesMut};
 use futures::{Stream, StreamExt, TryStreamExt, stream};
 use ruma::{Mxc, UserId, http_headers::ContentDisposition};
 use tokio::{fs::File, io::AsyncReadExt};
-use tuwunel_core::{Err, Error, Result, err, implement, utils::stream::IterStream};
+use tuwunel_core::{
+	Err, Error, Result, config::StorageProvider, debug_warn, err, implement,
+	utils::stream::IterStream,
+};
 
 use super::{Dim, Service, thumbnail::sequence};
+use crate::storage::Provider;
 
 /// Read and upload size; S3 needs parts of at least 5 MiB but the last.
 pub const PART_BYTES: usize = 8 * 1024 * 1024;
 
 /// Stores the file at `path` as `mxc`, like [`Service::create`] but reading it
-/// one part at a time, and returns its length.
+/// one part at a time, and returns its length. `parts` reads it for each
+/// provider, as [`file_parts`] does.
 #[implement(Service)]
-pub async fn create_from_file(
+pub async fn create_from_file<P, S>(
 	&self,
 	mxc: &Mxc<'_>,
 	user: Option<&UserId>,
 	content_disposition: Option<&ContentDisposition>,
 	content_type: Option<&str>,
 	path: &Path,
-) -> Result<u64> {
+	parts: P,
+) -> Result<u64>
+where
+	P: Fn() -> S + Send + Sync,
+	S: Stream<Item = Result<Bytes>> + Send,
+{
 	let length = tokio::fs::metadata(path).await?.len();
 	let head = file_parts(path.to_owned())
 		.boxed()
@@ -50,8 +60,12 @@ pub async fn create_from_file(
 
 	let mut uploads: usize = 0;
 	for provider in self.upload_providers() {
+		if size.is_none() {
+			remove_staged_uploads(provider, &name).await;
+		}
+
 		provider
-			.put(&name, size, file_parts(path.to_owned()))
+			.put(&name, size, parts())
 			.await
 			.map_err(|e| err!(Database("Failed to store media on {}: {e}", provider.name)))?;
 		uploads = uploads.saturating_add(1);
@@ -62,6 +76,26 @@ pub async fn create_from_file(
 	}
 
 	Ok(length)
+}
+
+/// A local provider stages a multipart upload in `<name>#<n>`, the lowest free
+/// `n`, and renames it once complete; a kill mid-copy leaves it behind, and the
+/// retry stages in the next `n`. So the strays are `#1` up to the first gap.
+async fn remove_staged_uploads(provider: &Provider, name: &str) {
+	let StorageProvider::local(local) = &provider.config else {
+		return;
+	};
+
+	let dest = Path::new(&local.base_path).join(name);
+	for n in 1_usize.. {
+		let mut staged = dest.clone().into_os_string();
+		staged.push(format!("#{n}"));
+		if tokio::fs::remove_file(&staged).await.is_err() {
+			break;
+		}
+
+		debug_warn!(?staged, "Removed an interrupted copy's staged upload");
+	}
 }
 
 /// Feeds the stored bytes of `mxc`, from the first provider that has them, to
