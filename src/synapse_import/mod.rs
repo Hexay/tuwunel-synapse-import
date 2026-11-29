@@ -136,7 +136,9 @@ pub async fn import(services: &Services, import: &Import) -> Result<Report> {
 
 	// A shadow reads a live Synapse, from one consistent snapshot as a dry run does; not SQLite's.
 	let live_ok = import.dry_run || import.shadow;
-	let warnings = preflight::check(services, &config, &source, mas, resuming, live_ok).await?;
+	let warnings =
+		preflight::check(services, &config, &source, mas, resuming, live_ok, import.delta)
+			.await?;
 	stamp(services, STARTED_MARKER);
 
 	let mut report = Report {
