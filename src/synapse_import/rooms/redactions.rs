@@ -11,7 +11,7 @@ use std::pin::pin;
 use futures::TryStreamExt;
 use ruma::{EventId, RoomId};
 use tuwunel_core::Result;
-use tuwunel_matrix::Event as _;
+use tuwunel_matrix::{Event as _, PduCount};
 use tuwunel_service::{
 	Services,
 	rooms::{short::ShortRoomId, state::RoomMutexGuard},
@@ -55,8 +55,10 @@ pub(super) async fn apply_late(
 	Ok(())
 }
 
-/// Redacts `target` when both are in the timeline and `redaction` comes first.
-/// Idempotent, so a resumed room applies it again harmlessly.
+/// Redacts `target` when both are in the timeline and appending `redaction`
+/// left it unredacted. A redacted target is passed over, so a resumed room or
+/// a second delta applies nothing twice. A target tuwunel lacks keeps the
+/// redaction for when a peer backfills it.
 async fn redact_if_late(
 	services: &Services,
 	room_id: &RoomId,
@@ -65,14 +67,24 @@ async fn redact_if_late(
 	shortroomid: ShortRoomId,
 	state_lock: &RoomMutexGuard,
 ) -> Result {
-	let (Ok(redaction_count), Ok(target_count)) = (
-		services.timeline.get_pdu_count(redaction).await,
-		services.timeline.get_pdu_count(target).await,
-	) else {
+	let Ok(redaction_count) = services.timeline.get_pdu_count(redaction).await else {
 		return Ok(());
 	};
 
-	if redaction_count > target_count {
+	let Ok(target_count) = services.timeline.get_pdu_count(target).await else {
+		services
+			.timeline
+			.defer_redaction(target, redaction);
+		return Ok(());
+	};
+
+	if redacted_on_append(redaction_count, target_count)
+		|| services
+			.timeline
+			.get_pdu(target)
+			.await
+			.is_ok_and(|pdu| pdu.is_redacted())
+	{
 		return Ok(());
 	}
 
@@ -97,4 +109,12 @@ async fn redact_if_late(
 	}
 
 	Ok(())
+}
+
+/// Whether appending the redaction redacted its target already: only when the
+/// target was appended first. A delta prepends backfilled history below every
+/// count, so a prepended target is never redacted by its redaction's append,
+/// whichever count is higher.
+pub(super) fn redacted_on_append(redaction: PduCount, target: PduCount) -> bool {
+	matches!(target, PduCount::Normal(_)) && redaction > target
 }

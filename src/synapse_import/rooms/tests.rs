@@ -1,12 +1,59 @@
 use std::collections::HashSet;
 
-use ruma::{EventId, RoomVersionId};
+use futures::TryStreamExt;
+use ruma::{EventId, RoomVersionId, room_id};
+use tuwunel_matrix::PduCount;
 
 use super::{
-	events::{imported, soft_failed},
+	super::source::TempDb,
+	events::{imported, older_than, soft_failed},
 	out_of_band::stripped_state,
+	redactions::redacted_on_append,
 	room_version,
 };
+
+#[tokio::test]
+async fn only_events_synapse_backfilled_are_older_than_the_room() {
+	let db = TempDb::new(
+		"older",
+		"CREATE TABLE events (event_id TEXT, room_id TEXT, topological_ordering BIGINT, \
+		 stream_ordering BIGINT, outlier BOOLEAN, rejection_reason TEXT);
+		 CREATE TABLE event_json (event_id TEXT, internal_metadata TEXT);
+		 CREATE TABLE event_to_state_groups (event_id TEXT, state_group BIGINT);
+		 CREATE TABLE rejections (event_id TEXT);
+		 INSERT INTO events VALUES ('$backfilled', '!r:x', 3, -20, 0, NULL),
+		   ('$forked_live', '!r:x', 4, 120, 0, NULL), ('$newer', '!r:x', 12, 121, 0, NULL),
+		   ('$outlier', '!r:x', 2, -21, 1, NULL);
+		 INSERT INTO event_json SELECT event_id, '{}' FROM events;",
+	);
+
+	// The shadow's oldest event in tuwunel is at depth 10, its lowest position -10.
+	let older: Vec<String> = older_than(&db.source().await, room_id!("!r:x"), 10, -10)
+		.await
+		.expect("the query runs")
+		.map_ok(|placement| placement.event_id.to_string())
+		.try_collect()
+		.await
+		.expect("the rows read");
+
+	assert_eq!(
+		older,
+		["$backfilled"],
+		"a live event below the depth is appended, not prepended"
+	);
+}
+
+#[test]
+fn only_a_target_appended_first_was_redacted_on_append() {
+	let (normal, backfilled) = (PduCount::Normal, PduCount::Backfilled);
+	assert!(redacted_on_append(normal(9), normal(5)));
+	assert!(!redacted_on_append(normal(5), normal(9)), "the redaction came first");
+	assert!(!redacted_on_append(normal(9), backfilled(-5)), "prepended after the redaction");
+	assert!(
+		!redacted_on_append(backfilled(-1), backfilled(-5)),
+		"both prepended, newest first"
+	);
+}
 
 #[test]
 fn room_version_known() {
