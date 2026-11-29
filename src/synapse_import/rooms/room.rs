@@ -21,6 +21,7 @@ use super::{
 	},
 	event_state::EventStates,
 	events::{self, Placement, imported},
+	gaps,
 	redactions,
 	state::StateGroups,
 };
@@ -90,6 +91,7 @@ async fn append_timeline(
 	report: &mut Report,
 ) -> Result<usize> {
 	let mut timeline = pin!(events::timeline(source, room_id, since).await?);
+	let extremities = gaps::backward_extremities(source, room_id).await?;
 	let mut appended: usize = 0;
 	while let Some(placement) = timeline.try_next().await? {
 		let Placement {
@@ -161,12 +163,14 @@ async fn append_timeline(
 			continue;
 		}
 
-		record(
-			services
-				.timeline
-				.append_imported_pdu(&pdu, json, state_lock)
-				.await?,
-		);
+		let gap = gaps::reserve(services, &extremities, &pdu).await;
+		let pdu_id = services
+			.timeline
+			.append_imported_pdu(&pdu, json, state_lock)
+			.await?;
+
+		record(pdu_id);
+		gaps::mark(services, report, &pdu, &pdu_id, gap);
 
 		Report::count(&mut report.events);
 		Report::count(&mut appended);

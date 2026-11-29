@@ -374,6 +374,12 @@ pub(super) static MAPS: &[Descriptor] = &[
 		..descriptor::RANDOM_SMALL
 	},
 	Descriptor {
+		name: "roomcount_historygap",
+		key_size_hint: Some(16),
+		val_size_hint: Some(16),
+		..descriptor::RANDOM_SMALL
+	},
+	Descriptor {
 		name: "roomid_knockedcount",
 		..descriptor::RANDOM_SMALL
 	},

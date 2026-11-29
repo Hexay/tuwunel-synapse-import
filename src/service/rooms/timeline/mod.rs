@@ -9,6 +9,7 @@ mod backfill;
 mod build;
 mod checked;
 mod create;
+mod gap;
 mod pdus;
 mod purge;
 mod redact;
@@ -62,6 +63,7 @@ pub(crate) use self::{
 pub use self::{
 	backfill::Backfilled,
 	build::Collision,
+	gap::GapReservation,
 	pdus::{PdusIterItem, bias_count},
 	synapse_token::{SynapsePosition, TokenBound},
 };
@@ -86,6 +88,9 @@ pub struct Service {
 	/// room.
 	mutex_send: RoomMutexMap,
 
+	/// Serializes the filling of one room's mid-history gaps (`gap.rs`).
+	mutex_gap: RoomMutexMap,
+
 	/// Serializes timeline insertion as the leaf per-room operation.
 	///
 	/// Acquire it after any federation or state mutex held for the same room.
@@ -97,6 +102,7 @@ struct Data {
 	eventid_outlierpdu: Arc<Map>,
 	eventid_pduid: Arc<Map>,
 	pduid_pdu: Arc<Map>,
+	roomcount_historygap: Arc<Map>,
 	roomid_tscount_pducount: Arc<Map>,
 	roomsynapsepos_pducount: Arc<Map>,
 	db: Arc<Database>,
@@ -150,11 +156,13 @@ impl crate::Service for Service {
 				eventid_outlierpdu: args.db["eventid_outlierpdu"].clone(),
 				eventid_pduid: args.db["eventid_pduid"].clone(),
 				pduid_pdu: args.db["pduid_pdu"].clone(),
+				roomcount_historygap: args.db["roomcount_historygap"].clone(),
 				roomid_tscount_pducount: args.db["roomid_tscount_pducount"].clone(),
 				roomsynapsepos_pducount: args.db["roomsynapsepos_pducount"].clone(),
 				db: args.db.clone(),
 			},
 			mutex_send: RoomMutexMap::new(),
+			mutex_gap: RoomMutexMap::new(),
 			mutex_insert: RoomMutexMap::new(),
 		}))
 	}

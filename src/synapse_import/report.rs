@@ -63,6 +63,10 @@ pub struct Report {
 	pub outliers: usize,
 	pub rejected: usize,
 	pub soft_failed: usize,
+	/// Events that follow history Synapse never fetched: "<room> before
+	/// <event>", each filled from peers when `/messages` pages back to it.
+	#[serde(default)]
+	pub history_gaps: Vec<String>,
 	pub public_rooms: usize,
 	pub aliases: usize,
 	pub forgotten_rooms: usize,

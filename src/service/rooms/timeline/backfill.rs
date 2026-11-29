@@ -54,9 +54,9 @@ use crate::{
 mod tests;
 
 /// Events requested per backfill batch.
-const BACKFILL_LIMIT: NonZeroUsize = NonZeroUsize::new(100).unwrap();
+pub(super) const BACKFILL_LIMIT: NonZeroUsize = NonZeroUsize::new(100).unwrap();
 
-const BACKFILL_ATTEMPT_LIMIT: NonZeroUsize = NonZeroUsize::new(5).unwrap();
+pub(super) const BACKFILL_ATTEMPT_LIMIT: NonZeroUsize = NonZeroUsize::new(5).unwrap();
 
 const BACKFILL_BATCH_ATTEMPTS: usize = 3;
 
@@ -443,7 +443,9 @@ pub async fn backfill_pdus(
 /// a deferred event is among them, and the create event, whose prepend ends
 /// backfill for the room, comes after every other event. An event whose type
 /// or depth cannot be read goes first, for ingestion to reject.
-fn ingestion_order(pdus: Vec<Box<RawJsonValue>>) -> impl Iterator<Item = Box<RawJsonValue>> {
+pub(super) fn ingestion_order(
+	pdus: Vec<Box<RawJsonValue>>,
+) -> impl Iterator<Item = Box<RawJsonValue>> {
 	pdus.into_iter()
 		.sorted_by_cached_key(|pdu| placement(pdu))
 }
@@ -837,12 +839,27 @@ pub async fn fetch_remote_event(&self, room_id: &RoomId, event_id: &EventId) -> 
 /// negative backfill count, moves to accepted storage, updates its timestamp
 /// and ID indexes, and adds searchable message or topic content.
 #[implement(super::Service)]
-#[tracing::instrument(skip(self, pdu), level = "debug")]
 pub async fn backfill_pdu(
 	&self,
 	room_id: &RoomId,
 	origin: &ServerName,
 	pdu: Box<RawJsonValue>,
+) -> Result<Backfilled> {
+	self.backfill_pdu_at(room_id, origin, pdu, None)
+		.boxed() // size firewall
+		.await
+}
+
+/// [`Self::backfill_pdu`], at the count `at` (a mid-history gap's, `gap.rs`)
+/// instead of a new negative one.
+#[implement(super::Service)]
+#[tracing::instrument(skip(self, pdu), level = "debug")]
+pub(super) async fn backfill_pdu_at(
+	&self,
+	room_id: &RoomId,
+	origin: &ServerName,
+	pdu: Box<RawJsonValue>,
+	at: Option<u64>,
 ) -> Result<Backfilled> {
 	let (_, event_id, value) = self
 		.services
@@ -906,13 +923,16 @@ pub async fn backfill_pdu(
 
 	// A pdu_id is not returned from handle_incoming_pdu() when accepting a new
 	// event on this codepath. The pdu_id is instead created here in ℤ−
-	let count = self.services.globals.next_count();
-	let count: i64 = (*count).try_into()?;
-	let pdu_id: RawPduId = PduId {
-		shortroomid,
-		count: PduCount::Backfilled(validated!(0 - count)),
-	}
-	.into();
+	let permit;
+	let count = if let Some(at) = at {
+		PduCount::Normal(at)
+	} else {
+		permit = self.services.globals.next_count();
+		let count: i64 = (*permit).try_into()?;
+		PduCount::Backfilled(validated!(0 - count))
+	};
+
+	let pdu_id: RawPduId = PduId { shortroomid, count }.into();
 
 	// Insert pdu
 	self.prepend_backfill_pdu(

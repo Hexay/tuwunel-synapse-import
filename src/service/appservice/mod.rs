@@ -1,4 +1,5 @@
 mod append;
+mod failpoint;
 mod ip_range;
 mod namespace_regex;
 mod ping;
@@ -39,6 +40,7 @@ pub use self::{
 	namespace_regex::NamespaceRegex,
 	registration_info::{IS_JOINED_SCOPE, PROXY_PREFIXES, RegistrationInfo, proxy_claim},
 };
+use self::failpoint::delay_load_failpoint;
 #[cfg(unix)]
 use crate::client::make_appservice_unix;
 
@@ -96,6 +98,7 @@ impl crate::Service for Service {
 			self.loaded.set(()).ok();
 		}}
 
+		delay_load_failpoint().await;
 		self.load().await
 	}
 

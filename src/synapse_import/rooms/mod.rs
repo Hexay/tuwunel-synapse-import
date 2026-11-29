@@ -4,6 +4,7 @@
 mod event_state;
 mod events;
 mod forgotten;
+mod gaps;
 mod out_of_band;
 mod redactions;
 mod room;
