@@ -145,18 +145,26 @@ pub async fn fill_history_gaps(&self, room_id: &RoomId, from: PduCount, limit: u
 #[implement(super::Service)]
 async fn fill_history_gap(&self, room_id: &RoomId, gap: Gap) -> Result {
 	let ((shortroomid, count), (low, high)) = gap;
-	let pdu_id: RawPduId = PduId { shortroomid, count: PduCount::Normal(count) }.into();
+	let pdu_id: RawPduId = PduId {
+		shortroomid,
+		count: PduCount::Normal(count),
+	}
+	.into();
 
 	// Filled already by a page this one waited on.
 	let Ok(oldest) = self.get_pdu_from_id(&pdu_id).await else {
-		self.db.roomcount_historygap.del((shortroomid, count));
+		self.db
+			.roomcount_historygap
+			.del((shortroomid, count));
 		return Ok(());
 	};
 
 	let missing = self.missing_prev_events(&oldest).await;
 	let room = usize::try_from(high.saturating_sub(low).saturating_sub(1)).unwrap_or(usize::MAX);
 	let Some(seed) = missing.first().filter(|_| room > 0) else {
-		self.db.roomcount_historygap.del((shortroomid, count));
+		self.db
+			.roomcount_historygap
+			.del((shortroomid, count));
 		return Ok(());
 	};
 
@@ -190,9 +198,15 @@ async fn fill_history_gap(&self, room_id: &RoomId, gap: Gap) -> Result {
 		}
 	}
 
-	self.db.roomcount_historygap.del((shortroomid, count));
+	self.db
+		.roomcount_historygap
+		.del((shortroomid, count));
 	let filled = usize::try_from(high.saturating_sub(next)).unwrap_or(usize::MAX);
-	let new_oldest: RawPduId = PduId { shortroomid, count: PduCount::Normal(next) }.into();
+	let new_oldest: RawPduId = PduId {
+		shortroomid,
+		count: PduCount::Normal(next),
+	}
+	.into();
 	let still_open = match self.get_pdu_from_id(&new_oldest).await {
 		| Ok(pdu) if filled > 0 => !self.missing_prev_events(&pdu).await.is_empty(),
 		| _ => false,

@@ -21,8 +21,7 @@ use super::{
 	},
 	event_state::EventStates,
 	events::{self, Placement, imported},
-	gaps,
-	redactions,
+	gaps, redactions,
 	state::StateGroups,
 };
 

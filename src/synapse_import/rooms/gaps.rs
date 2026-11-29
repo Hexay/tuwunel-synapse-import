@@ -20,10 +20,9 @@ pub(super) async fn backward_extremities(
 	room_id: &RoomId,
 ) -> Result<HashSet<String>> {
 	let rows = source
-		.rows(
-			"SELECT event_id FROM event_backward_extremities WHERE room_id = $1",
-			&[&room_id.as_str()],
-		)
+		.rows("SELECT event_id FROM event_backward_extremities WHERE room_id = $1", &[
+			&room_id.as_str(),
+		])
 		.await?;
 
 	Ok(rows
