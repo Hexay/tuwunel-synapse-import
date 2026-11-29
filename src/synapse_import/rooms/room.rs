@@ -6,7 +6,7 @@ use std::{collections::HashSet, pin::pin, sync::Arc};
 
 use futures::TryStreamExt;
 use ruma::{EventId, OwnedUserId, RoomId, RoomVersionId, events::StateEventType};
-use tuwunel_core::{Result, err};
+use tuwunel_core::Result;
 use tuwunel_matrix::Event as _;
 use tuwunel_service::{
 	Services,
@@ -19,6 +19,7 @@ use super::{
 		shadow::{Since, held},
 		source::Source,
 	},
+	backfill,
 	event_state::EventStates,
 	events::{self, Placement, imported},
 	redactions,
@@ -49,6 +50,11 @@ pub(super) async fn import(
 
 	let mut states = EventStates::new(StateGroups::load(services, source, room_id).await?);
 	let state_lock = services.state.mutex.lock(room_id).await;
+
+	if let Some(since) = since {
+		backfill::prepend(services, source, room_id, version, since, erased, &mut states, report)
+			.await?;
+	}
 
 	let appended =
 		append_timeline(services, source, room_id, since, &mut states, &state_lock, report)
@@ -128,22 +134,12 @@ async fn append_timeline(
 			.get_outlier_pdu(event_id)
 			.await?;
 
-		let before = states
-			.groups
-			.before(services, source, &pdu, state_group)
-			.await
-			.and_then(|before| {
-				before.ok_or_else(|| err!("Synapse doesn't record the state before it"))
-			})
-			.and_then(|before| states.resolve(before));
-
-		let Some(before) = report.keep(format_args!("{room_id} event {event_id}"), before) else {
+		let Some(shortstatehash) = states
+			.state_before(services, source, &pdu, state_group, report)
+			.await?
+		else {
 			continue;
 		};
-
-		let shortstatehash = states
-			.set(services, event_id, room_id, before)
-			.await?;
 
 		// The next event's state is stored as a diff against the room's current one.
 		services

@@ -24,6 +24,10 @@ pub struct Report {
 	/// shadow.
 	pub pruned_devices: usize,
 	pub pruned: Vec<String>,
+	/// Delta only: events Synapse backfilled since the shadow, prepended to
+	/// their rooms' history.
+	#[serde(default)]
+	pub backfilled: usize,
 	pub old_keys: usize,
 	pub server_keys: usize,
 	pub users: usize,

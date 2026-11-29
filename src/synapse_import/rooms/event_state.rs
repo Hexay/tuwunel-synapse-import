@@ -5,13 +5,17 @@
 use std::{collections::HashMap, sync::Arc};
 
 use ruma::{EventId, RoomId};
-use tuwunel_core::Result;
+use tuwunel_core::{Result, err};
+use tuwunel_matrix::{Event as _, PduEvent};
 use tuwunel_service::{
 	Services,
 	rooms::{short::ShortStateHash, state_compressor::CompressedState},
 };
 
-use super::state::{Before, StateGroups};
+use super::{
+	super::{Report, source::Source},
+	state::{Before, StateGroups},
+};
 
 pub(super) struct EventStates {
 	pub(super) groups: StateGroups,
@@ -68,5 +72,34 @@ impl EventStates {
 		}
 
 		Ok(shortstatehash)
+	}
+
+	/// Stores the state before `pdu`, from Synapse's `state_group` after it;
+	/// `None` when the groups don't give it, which is reported.
+	pub(super) async fn state_before(
+		&mut self,
+		services: &Services,
+		source: &Source,
+		pdu: &PduEvent,
+		state_group: Option<i64>,
+		report: &mut Report,
+	) -> Result<Option<ShortStateHash>> {
+		let before = self
+			.groups
+			.before(services, source, pdu, state_group)
+			.await
+			.and_then(|before| {
+				before.ok_or_else(|| err!("Synapse doesn't record the state before it"))
+			})
+			.and_then(|before| self.resolve(before));
+
+		let (room_id, event_id) = (pdu.room_id(), pdu.event_id());
+		let Some(before) = report.keep(format_args!("{room_id} event {event_id}"), before) else {
+			return Ok(None);
+		};
+
+		self.set(services, event_id, room_id, before)
+			.await
+			.map(Some)
 	}
 }

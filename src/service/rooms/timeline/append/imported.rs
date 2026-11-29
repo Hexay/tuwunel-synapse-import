@@ -1,8 +1,8 @@
 use std::iter;
 
 use ruma::CanonicalJsonObject;
-use tuwunel_core::{Result, implement};
-use tuwunel_matrix::pdu::{PduEvent, RawPduId};
+use tuwunel_core::{Result, implement, validated};
+use tuwunel_matrix::pdu::{PduCount, PduEvent, PduId, RawPduId};
 
 use super::super::RoomMutexGuard;
 
@@ -52,4 +52,46 @@ pub async fn append_imported_pdu<'a>(
 ) -> Result<RawPduId> {
 	self.append_pdu_as(pdu, pdu_json, iter::empty(), None, state_lock, Delivery::Imported)
 		.await
+}
+
+/// Persists an event of imported history older than every event of the room,
+/// as `backfill_pdu` stores what federation backfills: numbered below each
+/// PDU before it, so a caller prepends newest first.
+#[implement(super::super::Service)]
+#[tracing::instrument(
+	name = "prepend_imported",
+	level = "debug",
+	skip_all,
+	ret(Debug)
+)]
+pub async fn prepend_imported_pdu(
+	&self,
+	pdu: &PduEvent,
+	pdu_json: &CanonicalJsonObject,
+) -> Result<RawPduId> {
+	let shortroomid = self
+		.services
+		.short
+		.get_shortroomid(&pdu.room_id)
+		.await?;
+
+	let insert_lock = self.mutex_insert.lock(&pdu.room_id).await;
+	let count: i64 = (*self.services.globals.next_count()).try_into()?;
+	let pdu_id: RawPduId = PduId {
+		shortroomid,
+		count: PduCount::Backfilled(validated!(0 - count)),
+	}
+	.into();
+
+	self.prepend_backfill_pdu(
+		&pdu_id,
+		&pdu.room_id,
+		&pdu.event_id,
+		u64::from(pdu.origin_server_ts),
+		pdu_json,
+	);
+	drop(insert_lock);
+
+	self.index_backfilled_pdu(shortroomid, &pdu_id, pdu);
+	Ok(pdu_id)
 }

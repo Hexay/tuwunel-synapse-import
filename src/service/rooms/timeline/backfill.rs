@@ -924,27 +924,33 @@ pub async fn backfill_pdu(
 	);
 	drop(insert_lock);
 
+	self.index_backfilled_pdu(shortroomid, &pdu_id, &pdu);
+
+	drop(mutex_lock);
+
+	debug!("Prepended backfill pdu");
+	Ok(Backfilled::Prepended)
+}
+
+/// Adds a prepended PDU's searchable message or topic content.
+#[implement(super::Service)]
+pub(super) fn index_backfilled_pdu(&self, shortroomid: u64, pdu_id: &RawPduId, pdu: &PduEvent) {
 	match pdu.kind {
 		| TimelineEventType::RoomMessage => {
 			if let Ok(ExtractBody { body: Some(body) }) = pdu.get_content() {
 				self.services
 					.search
-					.index_pdu(shortroomid, &pdu_id, &body);
+					.index_pdu(shortroomid, pdu_id, &body);
 			}
 		},
 		| TimelineEventType::RoomTopic =>
 			if let Some(topic) = pdu.get_content().ok().and_then(plain_text_topic) {
 				self.services
 					.search
-					.index_pdu(shortroomid, &pdu_id, &topic);
+					.index_pdu(shortroomid, pdu_id, &topic);
 			},
 		| _ => {},
 	}
-
-	drop(mutex_lock);
-
-	debug!("Prepended backfill pdu");
-	Ok(Backfilled::Prepended)
 }
 
 #[implement(super::Service)]
@@ -1011,7 +1017,7 @@ async fn mark_refused(&self, room_id: &RoomId, event_id: &EventId) {
 }
 
 #[implement(super::Service)]
-fn prepend_backfill_pdu(
+pub(super) fn prepend_backfill_pdu(
 	&self,
 	pdu_id: &RawPduId,
 	room_id: &RoomId,

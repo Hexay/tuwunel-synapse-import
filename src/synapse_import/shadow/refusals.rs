@@ -8,7 +8,7 @@ use futures::StreamExt;
 use tuwunel_core::{Err, Result};
 use tuwunel_service::Services;
 
-use super::{Watermark, erased_users, window::held};
+use super::{Watermark, backfill, erased_users};
 use crate::source::Source;
 
 /// Names shown per refusal; the rest are counted.
@@ -73,33 +73,21 @@ async fn newly_erased(source: &Source, watermark: &Watermark) -> Result<Option<S
 	))
 }
 
-/// Backfill numbers events below every earlier one, and they may sit anywhere
-/// in a room's history, which tuwunel only appends to.
+/// Backfill older than all of a room's history is prepended (`backfill`);
+/// into a gap in it, tuwunel has no place to put it.
 async fn backfilled(
 	services: &Services,
 	source: &Source,
 	watermark: &Watermark,
 ) -> Result<Option<String>> {
-	let rows = source
-		.rows(
-			"SELECT e.room_id, e.event_id, e.outlier FROM events e LEFT JOIN rejections r USING \
-			 (event_id) WHERE e.stream_ordering < $1 AND e.rejection_reason IS NULL AND \
-			 r.event_id IS NULL",
-			&[&watermark.events_min],
-		)
-		.await?;
-
-	let mut rooms = Vec::new();
-	for row in &rows {
-		let room_id: String = row.get(0);
-		if !held(services, row.get(1), row.get(2)).await && !rooms.contains(&room_id) {
-			rooms.push(room_id);
-		}
-	}
+	let rooms = backfill::classify(services, source, watermark)
+		.await?
+		.refused;
 
 	Ok(listed(
 		&rooms,
-		"rooms Synapse backfilled older events into since the shadow import",
+		"rooms Synapse backfilled events into the middle of the history of since the shadow \
+		 import",
 	))
 }
 

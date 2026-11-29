@@ -7,7 +7,7 @@ use ruma::{EventId, OwnedRoomId, RoomId};
 use tuwunel_core::{Result, info};
 use tuwunel_service::Services;
 
-use super::Watermark;
+use super::{Watermark, backfill};
 use crate::source::Source;
 
 /// Synapse numbers an event before committing it and persists rooms side by
@@ -20,12 +20,16 @@ const SLACK: i64 = 10_000;
 pub(crate) struct Since {
 	stream: i64,
 	ex_outlier: i64,
+
+	/// The shadow's lowest position: Synapse numbers backfill below it.
+	pub(crate) backfilled_below: i64,
 }
 
 pub(crate) struct Window {
 	pub(crate) since: Since,
 
-	/// Rooms with an accepted event past `since` that tuwunel doesn't hold.
+	/// Rooms with an accepted event past `since` that tuwunel doesn't hold,
+	/// or one Synapse backfilled since (`backfill`).
 	rooms: HashSet<OwnedRoomId>,
 }
 
@@ -38,6 +42,7 @@ impl Window {
 		let since = Since {
 			stream: events_since(watermark.events_max, watermark.events_persisted),
 			ex_outlier: watermark.ex_outlier_max.saturating_sub(SLACK),
+			backfilled_below: watermark.events_min,
 		};
 
 		let rows = source
@@ -54,6 +59,8 @@ impl Window {
 
 		let mut rooms = entered(services).await;
 		let reentered = rooms.len();
+		let backfilled = backfill::classify(services, source, watermark).await?;
+		rooms.extend(backfilled.prepended);
 		for row in &rows {
 			let Ok(room_id) = <&RoomId>::try_from(row.get::<_, &str>(0)) else {
 				continue;
@@ -211,7 +218,11 @@ mod tests {
 
 	#[test]
 	fn the_window_binds_after_the_callers_parameters() {
-		let since = Since { stream: 5, ex_outlier: 7 };
+		let since = Since {
+			stream: 5,
+			ex_outlier: 7,
+			backfilled_below: -3,
+		};
 		assert_eq!(Since::condition_of(None, 1), "");
 		let condition = Since::condition_of(Some(since), 1);
 		assert!(condition.contains("stream_ordering > $2"), "{condition}");

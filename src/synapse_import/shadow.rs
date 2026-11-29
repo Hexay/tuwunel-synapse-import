@@ -3,11 +3,13 @@
 //! stopped, brings that database up to date at cutover.
 //!
 //! The delta reruns every phase. Rooms take only the events tuwunel doesn't
-//! hold yet (`window`); every other phase is idempotent and re-applied whole,
-//! after `prune` removes what Synapse deleted since. What a delta can't carry
-//! over refuses it before anything is written (`refusals`). The design and its
-//! limits: migrator research/lanes/r3-shadow.md.
+//! hold yet (`window`), and the history Synapse backfilled since (`backfill`);
+//! every other phase is idempotent and re-applied whole, after `prune` removes
+//! what Synapse deleted since. What a delta can't carry over refuses it before
+//! anything is written (`refusals`). The design and its limits: migrator
+//! research/lanes/r3-shadow.md.
 
+mod backfill;
 mod prune;
 mod refusals;
 mod window;
@@ -19,7 +21,10 @@ use serde::{Deserialize, Serialize};
 use tuwunel_core::{Err, Result, err, info};
 use tuwunel_service::Services;
 
-pub(super) use self::window::{Since, Window, delta_rooms, held};
+pub(super) use self::{
+	backfill::oldest_depth,
+	window::{Since, Window, delta_rooms, held},
+};
 use super::{
 	INDEXED_MARKER, Import, Report, STARTED_MARKER, marker_present,
 	source::{Dialect, Source},

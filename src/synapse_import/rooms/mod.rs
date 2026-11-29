@@ -1,6 +1,7 @@
 //! Rooms: their events and state, aliases, the public room directory, and
 //! which rooms users forgot.
 
+mod backfill;
 mod event_state;
 mod events;
 mod forgotten;
