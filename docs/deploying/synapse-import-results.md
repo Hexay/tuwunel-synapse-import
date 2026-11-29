@@ -102,9 +102,9 @@ The report lists each of these it finds:
 - Events Tuwunel can't store: old-room events with floats in their content,
   and rooms on a version Tuwunel doesn't support. Events Synapse rejected are
   counted (`rejected`), not imported: Tuwunel would treat them as accepted.
-- Gaps in the middle of a room's history, which Synapse fills when a client
-  pages back across one: Tuwunel only fetches history from before a room's
-  oldest event, so those events stay missing.
+- Gaps in the middle of a room's history (`history_gaps`), which Tuwunel
+  fills from the room's servers when a client pages back across one, as
+  Synapse does (see below).
 - Open third-party (email) invites: Tuwunel can't redeem them when the
   address is bound to an account, so invite those users again.
 - Phone numbers (Tuwunel binds email only), per-user rate limit overrides,

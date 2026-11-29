@@ -78,9 +78,9 @@ const LEFTOVERS: &[(&str, &str, &str)] = &[
 	(
 		"event_backward_extremities",
 		BACKWARD_GAPS,
-		"gaps in the middle of rooms' history, which Synapse fills when a client pages back \
-		 across them: tuwunel only backfills before a room's oldest event, so those events stay \
-		 missing",
+		"gaps in the middle of rooms' history: as on Synapse, tuwunel fetches a gap's events \
+		 from the room's servers when a client pages back across it (its newest 32768 only); \
+		 the report's history_gaps names each",
 	),
 	(
 		"room_retention",
