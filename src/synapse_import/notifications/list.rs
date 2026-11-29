@@ -19,7 +19,11 @@ use super::{Lookups, list_sql, notified};
 use crate::{INDEXED_MARKER, Report, marker_present, source::Source, stamp};
 
 pub(super) async fn list(services: &Services, source: &Source, report: &mut Report) -> Result {
-	index_once(services).await;
+	// Only a delta's scoped verify reads the by-room index; a plain import skips its writes.
+	let indexed = report.shadow || report.delta;
+	if indexed {
+		index_once(services).await;
+	}
 
 	// Per user, what tuwunel lists and Synapse hasn't listed yet in this pass.
 	let mut unmatched: HashMap<OwnedUserId, HashSet<u64>> = HashMap::new();
@@ -37,10 +41,14 @@ pub(super) async fn list(services: &Services, source: &Source, report: &mut Repo
 					.get_mut(&user_id)
 					.is_some_and(|counts| counts.remove(&count));
 
-				if !was_listed {
-					services
+				match (was_listed, indexed) {
+					| (true, _) => {},
+					| (false, true) => services
 						.pusher
-						.import_notification(&user_id, count, &notified);
+						.import_indexed_notification(&user_id, count, &notified),
+					| (false, false) => services
+						.pusher
+						.import_notification(&user_id, count, &notified),
 				}
 
 				Report::count(&mut report.notifications);
@@ -58,7 +66,7 @@ pub(super) async fn list(services: &Services, source: &Source, report: &mut Repo
 }
 
 /// A list a binary without the by-room index imported (a shadow taken before
-/// it, or an import resumed past it) is indexed whole, once.
+/// it, or a shadow resumed past it) is indexed whole, once.
 async fn index_once(services: &Services) {
 	if marker_present(services, INDEXED_MARKER) {
 		return;
