@@ -198,9 +198,7 @@ fn gaps_below(&self, shortroomid: ShortRoomId, from: u64) -> impl Stream<Item = 
 async fn fill_history_gap(&self, room_id: &RoomId, gap: Gap, deadline: Instant) -> Result<Fill> {
 	let (key, (low, high, top)) = gap;
 	let region = self.gap_region(room_id, low, top).await;
-	let mut next = region
-		.lowest
-		.map_or(high, |lowest| lowest.min(high));
+	let mut next = free_top(region.lowest, high);
 	if region.seeds.is_empty() || next <= low.saturating_add(1) {
 		self.db.roomcount_historygap.del(key);
 		return Ok(Fill::Closed);
@@ -259,6 +257,12 @@ async fn fill_history_gap(&self, room_id: &RoomId, gap: Gap, deadline: Instant) 
 
 	debug!(%room_id, filled = free_top.saturating_sub(next), "Filled a mid-history gap");
 	Ok(if next < free_top { Fill::Progress } else { Fill::Stalled })
+}
+
+/// The exclusive top of a gap's free counts: below its lowest stored event,
+/// which a row read before another fill moved it can be under.
+fn free_top(lowest: Option<u64>, high: u64) -> u64 {
+	lowest.map_or(high, |lowest| lowest.min(high))
 }
 
 /// Stores a fetched batch newest first at the counts below `next`, moving it

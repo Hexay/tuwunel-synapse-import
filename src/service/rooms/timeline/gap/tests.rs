@@ -7,7 +7,7 @@ use tuwunel_matrix::pdu::{PduCount, PduId, RawPduId};
 
 use super::{
 	super::Service,
-	GAP_COUNTS, GAP_EVENTS, GapReservation, Row,
+	GAP_COUNTS, GAP_EVENTS, GapReservation, Row, free_top,
 	region::Region,
 	retries::{Retries, next_delay},
 };
@@ -21,6 +21,13 @@ fn a_reservation_holds_gap_events() {
 	assert_eq!(GAP_EVENTS, 32768);
 	assert_eq!(GapReservation::between(1000, 1000 + GAP_COUNTS).events(), GAP_EVENTS);
 	assert_eq!(GapReservation::between(1000, 1005 + GAP_COUNTS).events(), 0, "taken by others");
+}
+
+#[test]
+fn a_fill_never_writes_at_or_above_a_stored_event() {
+	assert_eq!(free_top(Some(980), 990), 980, "a stale row's bound above an event");
+	assert_eq!(free_top(Some(1000), 990), 990);
+	assert_eq!(free_top(None, 990), 990);
 }
 
 #[test]
