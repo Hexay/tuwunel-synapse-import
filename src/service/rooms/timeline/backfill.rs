@@ -945,6 +945,9 @@ pub(super) async fn backfill_pdu_at(
 	drop(insert_lock);
 
 	self.index_backfilled_pdu(shortroomid, &pdu_id, &pdu);
+	self.apply_deferred_redaction(room_id, shortroomid, &event_id)
+		.await
+		.unwrap_or_else(|e| debug_warn!(%event_id, "Kept redaction not applied: {e}"));
 
 	drop(mutex_lock);
 

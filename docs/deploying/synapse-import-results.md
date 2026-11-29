@@ -214,7 +214,11 @@ differently from Synapse:
 - History Synapse never fetched in the middle of a room (a gap it left
   behind a backward extremity) is fetched from the room's servers when a
   client pages back to it, as Synapse would; the import report lists each
-  such gap under `history_gaps`. Up to 32768 events fit in each gap. A user
+  such gap under `history_gaps`. Up to 32768 events fit in each gap. One
+  page fills at most two gaps and spends at most 20 seconds on them; a gap
+  no server could fill is tried again a minute later, then at doubling
+  intervals up to a day. A redaction of an event in a gap applies once the
+  event arrives. A user
   who left a federated room and rejoins it after the import still doesn't
   get what was sent while they were away: Tuwunel backfills only before a
   room's oldest event.

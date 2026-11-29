@@ -51,8 +51,8 @@ pub(crate) enum Restoration {
 
 /// Replaces an accepted PDU with its room-version redacted form.
 ///
-/// Failure to resolve the event's accepted PDU ID is treated as a successful
-/// no-op. Original retention, search removal, relation deletion, and removal
+/// An event not in the timeline keeps the redaction for when backfill stores
+/// it (`deferred_redaction.rs`), and returns `false`. Original retention, search removal, relation deletion, and removal
 /// from unread counts occur before the accepted row is replaced, so the
 /// operation is not atomic if a later step fails. A redacted thread reply is
 /// removed from its root's `m.thread` summary (the count, and the latest event
@@ -71,12 +71,11 @@ pub async fn redact_pdu<Pdu: Event + Send + Sync>(
 	state_lock: &RoomMutexGuard,
 ) -> Result<bool> {
 	let Ok(pdu_id) = self.get_pdu_id(event_id).await else {
-		// If event does not exist, just noop
-		// TODO this is actually wrong!
 		self.services
 			.sticky
 			.mark_redacted(shortroomid, event_id);
 
+		self.defer_redaction(event_id, reason.event_id());
 		return Ok(false);
 	};
 

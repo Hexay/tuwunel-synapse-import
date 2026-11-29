@@ -211,7 +211,12 @@ async fn redacting_an_edit_records_the_thread_replies_it_has() -> Result {
 	Ok(())
 }
 
-async fn invite(services: &Services, room: &RoomId, creator: &UserId, member: &UserId) -> Result {
+pub(super) async fn invite(
+	services: &Services,
+	room: &RoomId,
+	creator: &UserId,
+	member: &UserId,
+) -> Result {
 	let _short_id = services
 		.short
 		.get_or_create_shortroomid(room)
@@ -285,7 +290,7 @@ async fn edit_with_reply(
 	Ok(edit)
 }
 
-async fn redact(
+pub(super) async fn redact(
 	services: &Services,
 	room: &RoomId,
 	sender: &UserId,

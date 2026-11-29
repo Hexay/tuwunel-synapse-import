@@ -9,6 +9,7 @@ mod backfill;
 mod build;
 mod checked;
 mod create;
+mod deferred_redaction;
 mod gap;
 mod pdus;
 mod purge;
@@ -91,6 +92,9 @@ pub struct Service {
 	/// Serializes the filling of one room's mid-history gaps (`gap.rs`).
 	mutex_gap: RoomMutexMap,
 
+	/// When each mid-history gap a fill made no progress on is due again.
+	gap_retries: gap::Retries,
+
 	/// Serializes timeline insertion as the leaf per-room operation.
 	///
 	/// Acquire it after any federation or state mutex held for the same room.
@@ -99,6 +103,7 @@ pub struct Service {
 }
 
 struct Data {
+	eventid_deferredredaction: Arc<Map>,
 	eventid_outlierpdu: Arc<Map>,
 	eventid_pduid: Arc<Map>,
 	pduid_pdu: Arc<Map>,
@@ -153,6 +158,7 @@ impl crate::Service for Service {
 		Ok(Arc::new(Self {
 			services: args.services.clone(),
 			db: Data {
+				eventid_deferredredaction: args.db["eventid_deferredredaction"].clone(),
 				eventid_outlierpdu: args.db["eventid_outlierpdu"].clone(),
 				eventid_pduid: args.db["eventid_pduid"].clone(),
 				pduid_pdu: args.db["pduid_pdu"].clone(),
@@ -163,6 +169,7 @@ impl crate::Service for Service {
 			},
 			mutex_send: RoomMutexMap::new(),
 			mutex_gap: RoomMutexMap::new(),
+			gap_retries: gap::Retries::default(),
 			mutex_insert: RoomMutexMap::new(),
 		}))
 	}
