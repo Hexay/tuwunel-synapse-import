@@ -21,17 +21,19 @@ Debug build, the 1.0 GB database after a shadow import and live changes
 
 | | Plain import | Shadow (Synapse running) | Delta (downtime) | Verify after |
 |---|---|---|---|---|
-| 1.0 GB database | 48 to 79 s | 57 s | 8 to 9 s | 38 to 45 s |
+| 1.0 GB database | 47 to 79 s | 57 s | 8 to 9 s alone (an earlier version); 88 s with `--import-verify-delta` | 121 s |
 | Small database (a few hundred events) | 8 s | 9 s | 5 to 6 s | 6 s |
 
 About 4.5 s of the 8 to 9 s delta is its own work; the rest is start-up,
 preflight and database shutdown, which any run pays. With a release build
-on the 1.0 GB database the full import took 11 s, the delta with
-`--import-verify-delta` 16 s, and a full `--import-verify-only` 15 s. Of the
-delta's 8.9 s verifying, 0.3 s checks the 3 rooms it entered and 7.6 s walks
-every user's notification list (982,729 entries), so on a server with many
-notifications the delta doesn't yet beat a full import. The delta was not
-measured on the 2.6 GB database, on SQLite, or with MAS.
+on the 1.0 GB database the full import took 8 s, the delta with
+`--import-verify-delta` 15 s, and a full `--import-verify-only` 14 s. Of the
+delta's 8.4 s verifying, 0.3 s checks the 3 rooms it entered, 0.9 s
+reads Synapse's notification list and 7.1 s walks every user's list in
+tuwunel (982,729 entries), so on a server with many notifications the delta
+doesn't yet beat a full import. On SQLite and with MAS the delta was run
+only with nothing changed since the shadow, and not timed; it was not
+measured on the 2.6 GB database.
 
 The current build trims the allocator during big rooms, which halves the
 peak on the 2.6 GB database. Measured with it (same machine, a quieter hour,
