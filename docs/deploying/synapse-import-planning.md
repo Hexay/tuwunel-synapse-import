@@ -21,18 +21,19 @@ database:
 
 | | Plain import | Delta with `--import-verify-delta` (downtime) | Full `--import-verify-only` after |
 |---|---|---|---|
-| 1.0 GB database, release build (two runs) | 8 to 15 s | 15 to 16 s | 14 to 19 s |
-| 1.0 GB database, debug build | 46 s | 87 s | 117 s |
-| Small database (a few hundred events), debug build | 8 s | 3 s | 3 s |
+| 1.0 GB database, release build (two runs) | 10 to 11 s | 9 s | 14 s |
+| 1.0 GB database, debug build (two runs) | 54 to 56 s | 22 s | 119 to 133 s |
+| Small database (a few hundred events), debug build | 8 s | 2 s | 3 s |
+| Small database, SQLite, debug build | 10 s | 2 s | 3 s |
 
-Machine load slowed the second release run's plain import and verify most.
-Of the delta's scoped verify (8.4 s, then 9.0 s) about 0.3 s checks the 3
-rooms it entered, 0.9 s reads Synapse's notification list and 7.1 s walks
-every user's list in Tuwunel (982,729 entries), so with many notifications
-the delta doesn't yet beat a full import. A delta without `--import-verify`
-leaves all verifying to a later `--import-verify-only`. The shadow import
-took 11 s with Synapse idle (release). The delta wasn't timed on SQLite,
-with MAS (both run only with nothing changed since the shadow) or at 2.6 GB.
+The delta's scoped verify took 1.4 s (release; 19.4 to 19.9 s debug)
+against 14.0 s (118 to 133 s) for the full one. One of the 3 rooms it
+entered holds 980,980 of the 982,729 notifications: those from before the
+shadow are compared by who is listed at which event, through the by-room
+index the importer keeps, and only the newer ones in full. A delta without
+`--import-verify` leaves all verifying to a later `--import-verify-only`.
+The delta also ran beside a live Synapse with MAS (a user registered and a
+login made in MAS after the shadow), untimed; it wasn't run at 2.6 GB.
 
 The current build trims the allocator during big rooms, which halves the
 peak on the 2.6 GB database. Measured with it (a quieter hour, release
