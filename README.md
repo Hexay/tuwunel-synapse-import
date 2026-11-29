@@ -88,7 +88,7 @@ granted server admin.
 ### Help & Support
 
 Security vulnerabilities have their own reporting process; please see
-[SECURITY.md](./SECURITY.md). If you are opposed to using github, or if private discussion is
+[SECURITY.md](https://github.com/matrix-construct/tuwunel/blob/main/SECURITY.md). If you are opposed to using github, or if private discussion is
 required for any other reason, I would be happy to receive your DM at
 [@jason:tuwunel.me](https://matrix.to/#/@jason:tuwunel.me). This will not be bothering me as it would
 be my pleasure to help you when possible. As an emergency contact you can send an email to
