@@ -8,41 +8,40 @@ Measured on a 16-core test machine shared with other work (load 50 to 70),
 against PostgreSQL on the same machine. Wall times varied 15 to 30% between
 identical runs.
 
-Release build (`release-debuginfo` profile) of an earlier version, plain
-import:
+Plain import, release build (`release-debuginfo`) of an earlier version:
 
 | Synapse database | Events | Rooms | Import | Peak memory | `--import-verify-only` |
 |---|---|---|---|---|---|
 | 1.0 GB | 33,947 | ~1,000 | 20 to 26 s | 330 to 410 MiB | 11 s, 270 MiB |
 | 2.6 GB, one room of 20,000 members and 200,000 messages | 302,959 | 2,044 | 153 to 159 s (4 room workers), 175 s (1) | 3.1 to 3.9 GB (4), 2.9 GB (1) | 52 s, 900 MiB |
 
-Debug build, the 1.0 GB database after a shadow import and live changes
-(messages, a new room, devices, logouts, account changes):
+Shadow import, then a delta after live changes (messages, a new room,
+devices, logouts, account changes), against a plain import of the same
+database:
 
-| | Plain import | Shadow (Synapse running) | Delta (downtime) | Verify after |
-|---|---|---|---|---|
-| 1.0 GB database | 47 to 79 s | 57 s | 8 to 9 s alone (an earlier version); 88 s with `--import-verify-delta` | 121 s |
-| Small database (a few hundred events) | 8 s | 9 s | 5 to 6 s | 6 s |
+| | Plain import | Delta with `--import-verify-delta` (downtime) | Full `--import-verify-only` after |
+|---|---|---|---|
+| 1.0 GB database, release build (two runs) | 8 to 15 s | 15 to 16 s | 14 to 19 s |
+| 1.0 GB database, debug build | 46 s | 87 s | 117 s |
+| Small database (a few hundred events), debug build | 8 s | 3 s | 3 s |
 
-About 4.5 s of the 8 to 9 s delta is its own work; the rest is start-up,
-preflight and database shutdown, which any run pays. With a release build
-on the 1.0 GB database the full import took 8 s, the delta with
-`--import-verify-delta` 15 s, and a full `--import-verify-only` 14 s. Of the
-delta's 8.4 s verifying, 0.3 s checks the 3 rooms it entered, 0.9 s
-reads Synapse's notification list and 7.1 s walks every user's list in
-tuwunel (982,729 entries), so on a server with many notifications the delta
-doesn't yet beat a full import. On SQLite and with MAS the delta was run
-only with nothing changed since the shadow, and not timed; it was not
-measured on the 2.6 GB database.
+Machine load slowed the second release run's plain import and verify most.
+Of the delta's scoped verify (8.4 s, then 9.0 s) about 0.3 s checks the 3
+rooms it entered, 0.9 s reads Synapse's notification list and 7.1 s walks
+every user's list in Tuwunel (982,729 entries), so with many notifications
+the delta doesn't yet beat a full import. A delta without `--import-verify`
+leaves all verifying to a later `--import-verify-only`. The shadow import
+took 11 s with Synapse idle (release). The delta wasn't timed on SQLite,
+with MAS (both run only with nothing changed since the shadow) or at 2.6 GB.
 
 The current build trims the allocator during big rooms, which halves the
-peak on the 2.6 GB database. Measured with it (same machine, a quieter hour,
-release optimisation with line-table debug info only, four room workers; the
-test databases were rebuilt, so event counts differ slightly between runs):
+peak on the 2.6 GB database. Measured with it (a quieter hour, release
+optimisation with line-table debug info, four room workers; event counts
+differ slightly as the test databases were rebuilt):
 
 | Synapse database | Events | Import | Peak memory | `--import-verify-only` |
 |---|---|---|---|---|
-| 1.0 GB | 34,035 to 34,137 | 5 to 8 s | 310 to 350 MiB | |
+| 1.0 GB | 34,035 to 34,153 | 5 to 8 s | 310 to 350 MiB | |
 | 2.6 GB (as above) | 303,047 to 303,149 | 85 to 102 s | 2.4 to 2.5 GB | |
 | 4.7 GB, one room of 20,000 members and 800,000 messages, 5,000 rooms | 987,047 | 279 to 370 s | 3.1 GB | 39 s, 1.6 GB |
 
@@ -55,9 +54,8 @@ database's size predicts its event count only loosely: count its events
 follows the largest room, not the database's size. Media copy time comes on
 top; see below.
 
-Copying media reads and writes each file in 8 MiB parts, so a large upload
-doesn't add its size to the import's memory (a 1 GiB file: no measurable
-change in peak memory; before, about twice its size).
+Copying media reads and writes each file in 8 MiB parts: a 1 GiB upload adds
+no measurable peak memory (before, about twice its size).
 
 ## Estimating from a rehearsal
 
@@ -135,7 +133,9 @@ file, last, with `media_storage_providers: []`, and it is skipped.
 The fixture tests both on an S3 server (rclone's `serve s3`) holding the
 media store's tree, with the local copies deleted: the import refuses, then
 imports every file through `synapse_media`, and again after an `aws s3 sync`
-copy-back. synapse-s3-storage-provider itself isn't run there; its layout
+copy-back. Verify finds Synapse's files the same way: it compares its sample
+byte for byte wherever each file sits, and reports an upload the import
+missed while Synapse still holds it in either place. synapse-s3-storage-provider itself isn't run there; its layout
 (the key is the path below the media store, after the prefix) is taken from
 its source.
 
