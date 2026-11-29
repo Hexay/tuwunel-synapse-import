@@ -163,11 +163,12 @@ At cutover:
 
 The delta refuses, before writing anything, when it can't carry a change
 over: a room deleted or purged since the shadow, a user erased since, or
-Synapse backfilling history older than the shadow's. Start Synapse again and
-import into a new database. Verify after a delta is a full pass; add
-`--import-verify-delta` to check only the rooms the delta imported into
-(every other domain is still checked whole, but other rooms'
-notifications only by event), and run a full
+Synapse backfilling events into the middle of a room's history (history it
+backfilled from before a room's oldest event is prepended). Start Synapse
+again and import into a new database. Verify after a delta is a full pass;
+add `--import-verify-delta` to check only the rooms the delta imported into
+(every other domain is still checked whole, but notifications only in those
+rooms, the ones from before the shadow by who is listed where), and run a full
 `--import-verify-only` later on the copy taken in step 5, before Tuwunel's
 first start: on a copy taken after it, everything Tuwunel has done since
 (to-device messages delivered, notifications read, pushers and registration

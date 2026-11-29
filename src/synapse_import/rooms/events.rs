@@ -53,24 +53,51 @@ pub(super) async fn store_outliers(
 	erased: &HashSet<OwnedUserId>,
 	report: &mut Report,
 ) -> Result<HashSet<String>> {
+	let positions = since.map(|since| since.params());
+	let rows = Rows {
+		condition: &Since::condition_of(since, 1),
+		positions: positions
+			.as_ref()
+			.map_or(&[], |positions| positions.as_slice()),
+	};
+
+	store_outliers_where(services, source, room_id, version, rows, erased, report).await
+}
+
+/// A room's rows past `e.room_id = $1`: an `AND ...` on `events e`, binding
+/// `positions` from `$2` on; a delta's rows are passed over where held.
+pub(super) struct Rows<'a> {
+	pub(super) condition: &'a str,
+	pub(super) positions: &'a [i64],
+}
+
+pub(super) async fn store_outliers_where(
+	services: &Services,
+	source: &Source,
+	room_id: &RoomId,
+	version: &RoomVersionId,
+	rows: Rows<'_>,
+	erased: &HashSet<OwnedUserId>,
+	report: &mut Report,
+) -> Result<HashSet<String>> {
 	let rules = room_version::rules(version)?;
 	let sql = format!(
 		"SELECT e.event_id, j.json, e.outlier, e.rejection_reason IS NOT NULL OR r.event_id IS \
 		 NOT NULL FROM events e JOIN event_json j USING (event_id) LEFT JOIN rejections r USING \
 		 (event_id) WHERE e.room_id = $1 {}",
-		Since::condition_of(since, 1)
+		rows.condition
 	);
-	let positions = since.map(|since| since.params());
+	let delta = !rows.positions.is_empty();
 	let mut rows = pin!(
 		source
-			.stream(&sql, &room_params(&room_id.as_str(), positions.as_ref()))
+			.stream(&sql, &room_params(&room_id.as_str(), rows.positions))
 			.await?
 	);
 
 	let mut skipped = HashSet::new();
 	while let Some(row) = rows.try_next().await? {
 		let event_id: &str = row.get(0);
-		if since.is_some() && held(services, event_id, row.get(2)).await {
+		if delta && held(services, event_id, row.get(2)).await {
 			continue;
 		}
 
@@ -119,17 +146,47 @@ pub(crate) async fn timeline(
 	room_id: &RoomId,
 	since: Option<Since>,
 ) -> Result<impl Stream<Item = Result<Placement>> + Send + use<>> {
+	let positions = since.map(|since| since.params());
+	let rows = Rows {
+		condition: &Since::condition_of(since, 1),
+		positions: positions
+			.as_ref()
+			.map_or(&[], |positions| positions.as_slice()),
+	};
+
+	placements(source, room_id, rows, "e.topological_ordering, e.stream_ordering").await
+}
+
+/// The room's timeline events below `depth`, newest first.
+pub(crate) async fn older_than(
+	source: &Source,
+	room_id: &RoomId,
+	depth: i64,
+) -> Result<impl Stream<Item = Result<Placement>> + Send + use<>> {
+	let rows = Rows {
+		condition: "AND e.topological_ordering < $2",
+		positions: &[depth],
+	};
+
+	placements(source, room_id, rows, "e.topological_ordering DESC, e.stream_ordering DESC").await
+}
+
+async fn placements(
+	source: &Source,
+	room_id: &RoomId,
+	rows: Rows<'_>,
+	order: &str,
+) -> Result<impl Stream<Item = Result<Placement>> + Send + use<>> {
 	let sql = format!(
 		"SELECT e.event_id, j.internal_metadata, g.state_group, e.topological_ordering, \
 		 e.stream_ordering FROM events e JOIN event_json j USING (event_id) LEFT JOIN \
 		 event_to_state_groups g USING (event_id) LEFT JOIN rejections r USING (event_id) WHERE \
 		 e.room_id = $1 AND NOT e.outlier AND e.rejection_reason IS NULL AND r.event_id IS NULL \
-		 {} ORDER BY e.topological_ordering, e.stream_ordering",
-		Since::condition_of(since, 1)
+		 {} ORDER BY {order}",
+		rows.condition
 	);
-	let positions = since.map(|since| since.params());
 	let rows = source
-		.stream(&sql, &room_params(&room_id.as_str(), positions.as_ref()))
+		.stream(&sql, &room_params(&room_id.as_str(), rows.positions))
 		.await?;
 
 	Ok(rows.try_filter_map(async |row| {
@@ -144,10 +201,10 @@ pub(crate) async fn timeline(
 	}))
 }
 
-/// The room, then a delta's two positions.
-fn room_params<'a>(room_id: &'a &'a str, positions: Option<&'a [i64; 2]>) -> Vec<&'a dyn Param> {
+/// The room, then the rows' positions.
+fn room_params<'a>(room_id: &'a &'a str, positions: &'a [i64]) -> Vec<&'a dyn Param> {
 	let mut params: Vec<&dyn Param> = vec![room_id];
-	for position in positions.into_iter().flatten() {
+	for position in positions {
 		params.push(position);
 	}
 

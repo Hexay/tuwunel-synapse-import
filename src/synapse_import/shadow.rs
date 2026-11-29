@@ -3,11 +3,13 @@
 //! stopped, brings that database up to date at cutover.
 //!
 //! The delta reruns every phase. Rooms take only the events tuwunel doesn't
-//! hold yet (`window`); every other phase is idempotent and re-applied whole,
-//! after `prune` removes what Synapse deleted since. What a delta can't carry
-//! over refuses it before anything is written (`refusals`). The design and its
-//! limits: migrator research/lanes/r3-shadow.md.
+//! hold yet (`window`), and the history Synapse backfilled since (`backfill`);
+//! every other phase is idempotent and re-applied whole, after `prune` removes
+//! what Synapse deleted since. What a delta can't carry over refuses it before
+//! anything is written (`refusals`). The design and its limits: migrator
+//! research/lanes/r3-shadow.md.
 
+mod backfill;
 mod prune;
 mod refusals;
 mod window;
@@ -19,9 +21,12 @@ use serde::{Deserialize, Serialize};
 use tuwunel_core::{Err, Result, err, info};
 use tuwunel_service::Services;
 
-pub(super) use self::window::{Since, Window, delta_rooms, held};
+pub(super) use self::{
+	backfill::oldest_depth,
+	window::{Since, Window, delta_rooms, held},
+};
 use super::{
-	Import, Report, STARTED_MARKER, marker_present,
+	INDEXED_MARKER, Import, Report, STARTED_MARKER, marker_present,
 	source::{Dialect, Source},
 	stamp,
 };
@@ -175,6 +180,14 @@ fn store(services: &Services, watermark: &Watermark) -> Result {
 
 pub(super) fn finish_shadow(services: &Services) { stamp(services, SHADOW_MARKER); }
 
+/// Synapse's last event position when the shadow import began, if there was
+/// one.
+pub(super) fn events_max(services: &Services) -> Option<i64> {
+	watermark(services)
+		.ok()
+		.map(|watermark| watermark.events_max)
+}
+
 fn watermark(services: &Services) -> Result<Watermark> {
 	let json = services.db["global"]
 		.get_blocking(WATERMARK.as_bytes())
@@ -221,14 +234,15 @@ pub(super) async fn tagged_rooms(source: &Source) -> Result<BTreeSet<(String, St
 		.collect())
 }
 
-/// Every `synapse_import_<phase>` marker; rooms, the shadow's own and the
-/// media pre-sync's are kept.
+/// Every `synapse_import_<phase>` marker; rooms, the shadow's own, the media
+/// pre-sync's and the notification index's are kept.
 async fn clear_phase_markers(services: &Services) {
-	const KEEP: [&str; 4] = [
+	const KEEP: [&str; 5] = [
 		"synapse_import_room:",
 		"synapse_import_shadow",
 		"synapse_import_delta",
 		"synapse_import_media_presync",
+		INDEXED_MARKER,
 	];
 
 	let global = &services.db["global"];

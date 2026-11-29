@@ -133,6 +133,7 @@ struct Data {
 	userroomid_highlightcount: Arc<Map>,
 	userroomid_notificationcount: Arc<Map>,
 	roomuserid_lastnotificationread: Arc<Map>,
+	roomuseridcount_synapsenotified: Arc<Map>,
 }
 
 #[async_trait]
@@ -152,6 +153,8 @@ impl crate::Service for Service {
 				userroomid_highlightcount: args.db["userroomid_highlightcount"].clone(),
 				userroomid_notificationcount: args.db["userroomid_notificationcount"].clone(),
 				roomuserid_lastnotificationread: args.db["roomuserid_lastnotificationread"]
+					.clone(),
+				roomuseridcount_synapsenotified: args.db["roomuseridcount_synapsenotified"]
 					.clone(),
 			},
 			suppressed: suppressed::SuppressedQueue::default(),

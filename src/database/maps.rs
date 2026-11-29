@@ -498,6 +498,11 @@ pub(super) static MAPS: &[Descriptor] = &[
 		..descriptor::RANDOM_SMALL
 	},
 	Descriptor {
+		name: "roomuseridcount_synapsenotified",
+		val_size_hint: Some(0),
+		..descriptor::RANDOM_SMALL
+	},
+	Descriptor {
 		name: "roomuseroncejoinedids",
 		..descriptor::RANDOM
 	},

@@ -13,12 +13,12 @@ use std::{
 	pin::pin,
 };
 
-use futures::TryStreamExt;
+use futures::{Stream, StreamExt, TryStreamExt};
 use ruma::{Mxc, UserId};
 use tuwunel_core::{
 	Err, Error, Result, err, utils::content_disposition::make_content_disposition,
 };
-use tuwunel_service::Services;
+use tuwunel_service::{Services, media::file_parts};
 
 pub(super) use self::{
 	copied::Copied,
@@ -167,7 +167,14 @@ pub(super) async fn store(
 		| Held::Local { .. } =>
 			services
 				.media
-				.create_from_file(mxc, user_id, disposition, file.content_type, &file.path)
+				.create_from_file(
+					mxc,
+					user_id,
+					disposition,
+					file.content_type,
+					&file.path,
+					|| parked(file_parts(file.path.clone())),
+				)
 				.await?,
 		| Held::Provider { key, length } => {
 			let provider = held::provider(services).expect("located through it");
@@ -182,6 +189,22 @@ pub(super) async fn store(
 
 	copied.bytes = copied.bytes.saturating_add(length);
 	Ok(())
+}
+
+/// A file's parts, with the failpoint `media_part` before each one past the
+/// first: a kill there stops a multipart copy midway.
+fn parked<S>(parts: S) -> impl Stream<Item = S::Item> + Send
+where
+	S: Stream + Send,
+	S::Item: Send,
+{
+	parts.enumerate().then(async |(index, part)| {
+		if index > 0 {
+			failpoint::reached("media_part", index.saturating_add(1)).await;
+		}
+
+		part
+	})
 }
 
 fn provider_hint(services: &Services) -> &'static str {

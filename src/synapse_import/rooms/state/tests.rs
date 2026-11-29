@@ -13,7 +13,7 @@ fn state_groups<const N: usize>(groups: [(i64, Option<i64>, Delta); N]) -> State
 	StateGroups {
 		groups: groups
 			.into_iter()
-			.map(|(id, parent, delta)| (id, Group { parent, delta }))
+			.map(|(id, parent, delta)| (id, Group { parent, delta, removed: Vec::new() }))
 			.collect(),
 		cache: HashMap::new(),
 		dropped: 0,
@@ -32,6 +32,24 @@ fn state_applies_deltas_from_the_root() {
 
 	let built = groups.state(3).expect("every group is present");
 	assert_eq!(built, &state(&[(1, 10), (2, 21)]));
+}
+
+#[test]
+fn a_removed_key_leaves_the_state_from_its_group_on() {
+	let mut groups = state_groups([
+		(1, None, vec![(1, 10), (2, 20), (3, 30)]),
+		(2, Some(1), vec![(2, 21)]),
+		(3, Some(2), vec![(3, 31)]),
+	]);
+	groups
+		.groups
+		.get_mut(&2)
+		.expect("group 2")
+		.removed = vec![3];
+
+	assert_eq!(groups.state(2).expect("present"), &state(&[(1, 10), (2, 21)]));
+	assert_eq!(groups.state(3).expect("present"), &state(&[(1, 10), (2, 21), (3, 31)]));
+	assert_eq!(groups.parent_before(2, 2, 21), None, "the delta drops a key too");
 }
 
 #[test]

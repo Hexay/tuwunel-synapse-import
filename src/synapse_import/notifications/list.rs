@@ -12,13 +12,15 @@ use std::{
 
 use futures::{StreamExt, TryStreamExt};
 use ruma::{OwnedUserId, UserId};
-use tuwunel_core::Result;
+use tuwunel_core::{Result, info};
 use tuwunel_service::Services;
 
 use super::{Lookups, list_sql, notified};
-use crate::{Report, source::Source};
+use crate::{INDEXED_MARKER, Report, marker_present, source::Source, stamp};
 
 pub(super) async fn list(services: &Services, source: &Source, report: &mut Report) -> Result {
+	index_once(services).await;
+
 	// Per user, what tuwunel lists and Synapse hasn't listed yet in this pass.
 	let mut unmatched: HashMap<OwnedUserId, HashSet<u64>> = HashMap::new();
 	let mut lookups = Lookups::default();
@@ -53,6 +55,18 @@ pub(super) async fn list(services: &Services, source: &Source, report: &mut Repo
 
 	remove_dropped(services, unmatched).await;
 	Ok(())
+}
+
+/// A list a binary without the by-room index imported (a shadow taken before
+/// it, or an import resumed past it) is indexed whole, once.
+async fn index_once(services: &Services) {
+	if marker_present(services, INDEXED_MARKER) {
+		return;
+	}
+
+	let indexed = services.pusher.index_notifications().await;
+	info!("Notifications: indexed {indexed} already listed by room");
+	stamp(services, INDEXED_MARKER);
 }
 
 async fn listed(services: &Services, user_id: &UserId) -> HashSet<u64> {
@@ -91,16 +105,18 @@ async fn remove_dropped(services: &Services, mut unmatched: HashMap<OwnedUserId,
 		};
 
 		for count in counts {
-			let in_admin_room = services
+			let Ok(notified) = services
 				.pusher
 				.get_notification(&user_id, count)
 				.await
-				.is_ok_and(|notified| Some(notified.sroomid) == admin_room);
+			else {
+				continue;
+			};
 
-			if !in_admin_room {
+			if Some(notified.sroomid) != admin_room {
 				services
 					.pusher
-					.remove_notification(&user_id, count);
+					.remove_notification(&user_id, count, notified.sroomid);
 			}
 		}
 	}

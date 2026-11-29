@@ -9,13 +9,9 @@ mod queries;
 #[cfg(test)]
 mod tests;
 
-use std::{
-	collections::{HashMap, hash_map::Entry},
-	pin::pin,
-};
+use std::collections::HashMap;
 
-use futures::TryStreamExt;
-use ruma::{EventId, RoomId, events::StateEventType};
+use ruma::{RoomId, events::StateEventType};
 use tuwunel_core::{Err, Result};
 use tuwunel_matrix::{Event as _, PduEvent};
 use tuwunel_service::{
@@ -63,6 +59,10 @@ enum Agreed {
 struct Group {
 	parent: Option<i64>,
 	delta: Vec<(ShortStateKey, ShortEventId)>,
+
+	/// Keys the group drops from its parent's state: schema 96's rows with a
+	/// NULL event ID.
+	removed: Vec<ShortStateKey>,
 }
 
 impl StateGroups {
@@ -84,62 +84,6 @@ impl StateGroups {
 			.await?;
 
 		Ok(groups)
-	}
-
-	async fn load_deltas(
-		&mut self,
-		services: &Services,
-		source: &Source,
-		room_id: &RoomId,
-	) -> Result {
-		// Through state_groups: Synapse indexes state_groups_state by group, not by room.
-		let mut rows = pin!(
-			source
-				.state()
-				.stream(
-					"SELECT s.state_group, s.type, s.state_key, s.event_id FROM state_groups g \
-					 JOIN state_groups_state s ON s.state_group = g.id WHERE g.room_id = $1",
-					&[&room_id.as_str()],
-				)
-				.await?
-		);
-
-		let mut keys: HashMap<(String, String), ShortStateKey> = HashMap::new();
-		while let Some(row) = rows.try_next().await? {
-			let Ok(event_id) = <&EventId>::try_from(row.get::<_, &str>(3)) else {
-				self.dropped = self.dropped.saturating_add(1);
-				continue;
-			};
-
-			let key = match keys.entry((row.get(1), row.get(2))) {
-				| Entry::Occupied(entry) => *entry.get(),
-				| Entry::Vacant(entry) => {
-					let (event_type, state_key) = entry.key();
-					let short = services
-						.short
-						.get_or_create_shortstatekey(
-							&StateEventType::from(event_type.as_str()),
-							state_key,
-						)
-						.await;
-
-					*entry.insert(short)
-				},
-			};
-
-			let event = services
-				.short
-				.get_or_create_shorteventid(event_id)
-				.await;
-
-			self.groups
-				.entry(row.get(0))
-				.or_default()
-				.delta
-				.push((key, event));
-		}
-
-		Ok(())
 	}
 
 	/// The state before `pdu`, from `group`, the state after it. None when
@@ -212,7 +156,7 @@ impl StateGroups {
 	fn parent_before(&self, after: i64, key: ShortStateKey, event: ShortEventId) -> Option<i64> {
 		self.groups
 			.get(&after)
-			.filter(|group| group.delta == [(key, event)])
+			.filter(|group| group.delta == [(key, event)] && group.removed.is_empty())
 			.and_then(|group| group.parent)
 	}
 
@@ -284,6 +228,10 @@ impl StateGroups {
 		}
 
 		for found in chain.iter().rev() {
+			for key in &found.removed {
+				state.remove(key);
+			}
+
 			state.extend(found.delta.iter().copied());
 		}
 
