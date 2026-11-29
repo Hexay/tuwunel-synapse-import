@@ -8,7 +8,9 @@ use tuwunel_core::{
 	Err, Result,
 	utils::stream::{BroadbandExt, IterStream},
 };
-use tuwunel_service::rooms::spaces::{Accessibility, Identifier, get_parent_children_via};
+use tuwunel_service::rooms::spaces::{
+	Accessibility, Identifier, get_parent_children_via, retain_suggested,
+};
 
 use crate::Ruma;
 
@@ -61,6 +63,8 @@ pub(crate) async fn get_hierarchy_route(
 						(children, inaccessible_children)
 					})
 					.await;
+
+			let room = retain_suggested(room, body.suggested_only);
 
 			Ok(Response { room, children, inaccessible_children })
 		},

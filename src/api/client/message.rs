@@ -186,6 +186,12 @@ pub async fn get_messages(
 			.await
 			.log_err()
 			.ok();
+
+		services
+			.timeline
+			.fill_history_gaps(room_id, from, limit)
+			.boxed()
+			.await;
 	}
 
 	let it = match dir {

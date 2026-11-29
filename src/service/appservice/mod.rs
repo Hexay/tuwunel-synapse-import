@@ -1,4 +1,5 @@
 mod append;
+mod failpoint;
 mod ip_range;
 mod namespace_regex;
 mod ping;
@@ -34,6 +35,7 @@ use tuwunel_core::{
 };
 use tuwunel_database::Map;
 
+use self::failpoint::delay_load_failpoint;
 pub use self::{
 	ip_range::allows as ip_allowed,
 	namespace_regex::NamespaceRegex,
@@ -96,6 +98,7 @@ impl crate::Service for Service {
 			self.loaded.set(()).ok();
 		}}
 
+		delay_load_failpoint().await;
 		self.load().await
 	}
 
