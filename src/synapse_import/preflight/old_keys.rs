@@ -115,8 +115,9 @@ mod tests {
 		expiry_warning, expiry_warnings, signers,
 	};
 
-	const KEYS: &str = "old_signing_keys:\n  \"ed25519:k1\": {key: x, expired_ts: 10}\n  \
-	                    \"ed25519:k2\": {key: x, expired_ts: 20}\n";
+	const KEYS: &str = "server_name: a.test\nsigning_key_path: k\nold_signing_keys:\n  \
+	                    \"ed25519:k1\": {key: x, expired_ts: 10}\n  \"ed25519:k2\": {key: x, \
+	                    expired_ts: 20}\n";
 
 	fn config() -> SynapseConfig {
 		SynapseConfig::parse(KEYS, Path::new("homeserver.yaml")).expect("parses")
