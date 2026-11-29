@@ -249,16 +249,20 @@ fn attribute_requirements_stop_registration() {
 		.expect("two providers");
 	assert_eq!(providers[0]["registration"].as_bool(), Some(false), "{text}");
 	assert!(providers[1].get("registration").is_none(), "{text}");
-	assert!(text.contains("# REFUSED attribute_requirements [{\"attribute\":\"groups\""), "{text}");
+	assert!(
+		text.contains("# REFUSED attribute_requirements [{\"attribute\":\"groups\""),
+		"{text}"
+	);
 }
 
 #[test]
 fn x_forwarded_on_some_listeners_only_trusts_no_header() {
-	let (text, table) = translated(
-		"listeners:\n  - port: 8008\n    bind_addresses: ['127.0.0.1']\n    x_forwarded: true\n    \
-		 resources: [{names: [client]}]\n  - port: 8448\n    bind_addresses: ['0.0.0.0']\n    \
-		 resources: [{names: [federation]}]\n",
-	);
+	let (text, table) =
+		translated(
+			"listeners:\n  - port: 8008\n    bind_addresses: ['127.0.0.1']\n    x_forwarded: \
+			 true\n    resources: [{names: [client]}]\n  - port: 8448\n    bind_addresses: \
+			 ['0.0.0.0']\n    resources: [{names: [federation]}]\n",
+		);
 	assert!(table["global"].get("ip_source").is_none(), "{text}");
 	assert!(text.contains("x_forwarded is set on port(s) [8008] but not [8448]"), "{text}");
 }

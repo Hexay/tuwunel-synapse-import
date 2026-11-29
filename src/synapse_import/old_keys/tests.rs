@@ -14,7 +14,9 @@ fn event(id: &str, room: &str, ts: i64, keys: &[&str]) -> String {
 	)
 }
 
-fn late(expired_ts: u64, signed: usize, latest: i64) -> Late { Late { expired_ts, signed, latest } }
+fn late(expired_ts: u64, signed: usize, latest: i64) -> Late {
+	Late { expired_ts, signed, latest }
+}
 
 #[tokio::test]
 async fn one_scan_counts_each_key_after_its_own_expiry() {

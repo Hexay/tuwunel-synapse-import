@@ -95,9 +95,10 @@ fn forwarded_for(out: &mut Out<'_>, proxied: &[i64], direct: &[i64]) {
 		out.note(
 			"global",
 			format!(
-				"x_forwarded is set on port(s) {proxied:?} but not {direct:?}: ip_source is left \
-				 at its default, because tuwunel would trust X-Forwarded-For on every port. Put \
-				 every port behind the proxy, then set ip_source = \"rightmost_x_forwarded_for\""
+				"x_forwarded is set on port(s) {proxied:?} but not {direct:?}: ip_source is \
+				 left at its default, because tuwunel would trust X-Forwarded-For on every \
+				 port. Put every port behind the proxy, then set ip_source = \
+				 \"rightmost_x_forwarded_for\""
 			),
 		);
 		return;
@@ -105,8 +106,8 @@ fn forwarded_for(out: &mut Out<'_>, proxied: &[i64], direct: &[i64]) {
 
 	out.note(
 		"global",
-		"x_forwarded: behind a reverse proxy, as Synapse was. ip_source makes logins' rate limits \
-		 and appservice ip_range_whitelist see the client's address; the proxy must set \
+		"x_forwarded: behind a reverse proxy, as Synapse was. ip_source makes logins' rate \
+		 limits and appservice ip_range_whitelist see the client's address; the proxy must set \
 		 X-Forwarded-For, or set ip_source to the header it does write",
 	);
 	out.set("global", "ip_source", "rightmost_x_forwarded_for");

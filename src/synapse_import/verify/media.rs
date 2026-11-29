@@ -149,7 +149,10 @@ mod tests {
 
 	#[test]
 	fn an_upload_synapse_still_holds_anywhere_is_missing() {
-		let provider = Held::Provider { key: "local_content/ab/cd/ef".into(), length: 3 };
+		let provider = Held::Provider {
+			key: "local_content/ab/cd/ef".into(),
+			length: 3,
+		};
 		assert!(absent(&Ok(Some(provider))).is_some(), "only in the provider");
 		assert!(absent(&Ok(Some(Held::Local { length: 3 }))).is_some(), "on disk");
 		assert!(absent(&Err(err!("throttled"))).is_some(), "lookup failed");

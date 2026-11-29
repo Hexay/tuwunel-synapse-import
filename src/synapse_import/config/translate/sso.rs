@@ -85,8 +85,8 @@ fn requirement_lines(provider: &Value, lines: &mut Vec<String>) {
 
 	lines.push(format!(
 		"# REFUSED attribute_requirements {}: tuwunel checks no claims, so new users can't \
-		 register through this provider; users the import linked log in unchecked. Restrict \
-		 the client to those accounts at the IdP, then drop registration = false if wanted",
+		 register through this provider; users the import linked log in unchecked. Restrict the \
+		 client to those accounts at the IdP, then drop registration = false if wanted",
 		flow(requirements)
 	));
 	lines.push("registration = false".to_owned());

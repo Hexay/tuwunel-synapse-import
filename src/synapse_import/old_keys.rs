@@ -46,7 +46,11 @@ pub(super) async fn scan_or_reuse(
 		.collect();
 
 	let kept = delta
-		.then(|| services.db["global"].get_blocking(KEPT.as_bytes()).ok())
+		.then(|| {
+			services.db["global"]
+				.get_blocking(KEPT.as_bytes())
+				.ok()
+		})
 		.flatten()
 		.and_then(|json| serde_json::from_slice::<Scan>(&json).ok());
 
@@ -122,7 +126,11 @@ async fn scan(source: &Source, keys: &[(&str, u64)], server_name: &str) -> Resul
 		params.push(mention);
 	}
 
-	let mut rows = pin!(source.stream(&scan_sql(keys.len()), &params).await?);
+	let mut rows = pin!(
+		source
+			.stream(&scan_sql(keys.len()), &params)
+			.await?
+	);
 	while let Some(row) = rows.try_next().await? {
 		let ts: i64 = row.get(0);
 		for signer in signers(row.get(1), server_name) {
@@ -144,8 +152,8 @@ fn scan_sql(keys: usize) -> String {
 		.collect();
 
 	format!(
-		"SELECT e.origin_server_ts, j.json FROM events e JOIN event_json j USING (event_id) JOIN \
-		 rooms r ON r.room_id = e.room_id WHERE e.origin_server_ts > $1 AND ({}) AND \
+		"SELECT e.origin_server_ts, j.json FROM events e JOIN event_json j USING (event_id) \
+		 JOIN rooms r ON r.room_id = e.room_id WHERE e.origin_server_ts > $1 AND ({}) AND \
 		 r.room_version NOT IN ('1', '2', '3', '4')",
 		mentions.join(" OR ")
 	)
@@ -156,7 +164,12 @@ fn signers(json: &str, server_name: &str) -> Vec<String> {
 	serde_json::from_str::<Value>(json)
 		.ok()
 		.as_ref()
-		.and_then(|event| event.get("signatures")?.get(server_name)?.as_object())
+		.and_then(|event| {
+			event
+				.get("signatures")?
+				.get(server_name)?
+				.as_object()
+		})
 		.map(|keys| keys.keys().cloned().collect())
 		.unwrap_or_default()
 }
