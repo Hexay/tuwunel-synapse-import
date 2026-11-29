@@ -63,12 +63,33 @@ fn providers(out: &mut Out<'_>) {
 			.and_then(Value::as_bool)
 			.unwrap_or(true);
 		lines.push(format!("discovery = {discover}"));
+		requirement_lines(provider, &mut lines);
 		if let Some(mapping) = provider.get("user_mapping_provider") {
 			mapping_lines(mapping, &brand, &mut lines);
 		}
 
 		out.table("global.identity_provider", lines);
 	}
+}
+
+/// Synapse lets in only IdP accounts whose claims meet attribute_requirements;
+/// tuwunel has no claim gate, so a gated provider registers no new users.
+/// Accounts the import linked can still log in: gate them at the IdP.
+fn requirement_lines(provider: &Value, lines: &mut Vec<String>) {
+	let Some(requirements) = provider
+		.get("attribute_requirements")
+		.filter(|r| r.as_sequence().is_none_or(|r| !r.is_empty()))
+	else {
+		return;
+	};
+
+	lines.push(format!(
+		"# REFUSED attribute_requirements {}: tuwunel checks no claims, so new users can't \
+		 register through this provider; users the import linked log in unchecked. Restrict \
+		 the client to those accounts at the IdP, then drop registration = false if wanted",
+		flow(requirements)
+	));
+	lines.push("registration = false".to_owned());
 }
 
 /// Synapse's default (Jinja) mapping: a template that only reads one claim

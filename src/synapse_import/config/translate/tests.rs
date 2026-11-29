@@ -236,3 +236,29 @@ fn appservices_are_noted_and_x_forwarded_sets_the_ip_source() {
 		translated("listeners:\n  - port: 8008\n    resources: [{names: [client]}]\n");
 	assert!(table["global"].get("ip_source").is_none());
 }
+
+#[test]
+fn attribute_requirements_stop_registration() {
+	let (text, table) = translated(
+		"oidc_providers:\n  - idp_id: corp\n    issuer: https://corp/\n    \
+		 attribute_requirements:\n      - {attribute: groups, value: matrix-users}\n  - idp_id: \
+		 open\n    issuer: https://open/\n",
+	);
+	let providers = table["global"]["identity_provider"]
+		.as_array()
+		.expect("two providers");
+	assert_eq!(providers[0]["registration"].as_bool(), Some(false), "{text}");
+	assert!(providers[1].get("registration").is_none(), "{text}");
+	assert!(text.contains("# REFUSED attribute_requirements [{\"attribute\":\"groups\""), "{text}");
+}
+
+#[test]
+fn x_forwarded_on_some_listeners_only_trusts_no_header() {
+	let (text, table) = translated(
+		"listeners:\n  - port: 8008\n    bind_addresses: ['127.0.0.1']\n    x_forwarded: true\n    \
+		 resources: [{names: [client]}]\n  - port: 8448\n    bind_addresses: ['0.0.0.0']\n    \
+		 resources: [{names: [federation]}]\n",
+	);
+	assert!(table["global"].get("ip_source").is_none(), "{text}");
+	assert!(text.contains("x_forwarded is set on port(s) [8008] but not [8448]"), "{text}");
+}

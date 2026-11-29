@@ -1,11 +1,15 @@
 //! Identity, listeners, discovery, federation policy, TURN, URL previews.
 
+mod listeners;
 mod services;
 
 use serde_yaml::Value;
 use url::Url;
 
-use self::services::{turn, url_previews};
+use self::{
+	listeners::listeners,
+	services::{turn, url_previews},
+};
 use super::{Out, string, strings};
 
 pub(super) fn translate(out: &mut Out<'_>) {
@@ -70,90 +74,6 @@ fn identity(out: &mut Out<'_>) {
 
 	if let Some(version) = out.take("default_room_version").and_then(string) {
 		out.set("global", "default_room_version", version);
-	}
-}
-
-/// Synapse's HTTP listeners serving clients or federation become tuwunel's
-/// ports; tuwunel serves both on each.
-fn listeners(out: &mut Out<'_>) {
-	let Some(listeners) = out.take("listeners").and_then(Value::as_sequence) else {
-		return;
-	};
-
-	let mut ports = Vec::new();
-	let mut addresses = Vec::new();
-	let mut proxied = false;
-	for listener in listeners {
-		let serves = |name: &str| {
-			listener
-				.get("resources")
-				.and_then(Value::as_sequence)
-				.into_iter()
-				.flatten()
-				.flat_map(|r| r.get("names").map(strings).unwrap_or_default())
-				.any(|n| n == name)
-		};
-
-		let http = listener
-			.get("type")
-			.and_then(Value::as_str)
-			.unwrap_or("http")
-			== "http";
-		let Some(port) = listener.get("port").and_then(Value::as_i64) else {
-			continue;
-		};
-
-		if !http || !(serves("client") || serves("federation")) {
-			continue;
-		}
-
-		ports.push(port);
-		let bound = listener
-			.get("bind_addresses")
-			.map(strings)
-			.unwrap_or_default();
-
-		if bound.is_empty() {
-			out.note(
-				"global",
-				format!(
-					"port {port}: Synapse listened on every interface (no bind_addresses); \
-					 tuwunel listens on 127.0.0.1 and ::1 unless address is set, so in a \
-					 container set address = [\"0.0.0.0\"]"
-				),
-			);
-		}
-
-		for address in bound {
-			if !addresses.contains(&address) {
-				addresses.push(address);
-			}
-		}
-
-		proxied |= listener
-			.get("x_forwarded")
-			.and_then(Value::as_bool)
-			== Some(true);
-	}
-
-	// Synapse trusted the leftmost X-Forwarded-For, which a client writes;
-	// tuwunel's rightmost is the one the proxy appended.
-	if proxied {
-		out.note(
-			"global",
-			"x_forwarded: behind a reverse proxy, as Synapse was. ip_source makes logins' rate \
-			 limits and appservice ip_range_whitelist see the client's address; the proxy must \
-			 set X-Forwarded-For, or set ip_source to the header it does write",
-		);
-		out.set("global", "ip_source", "rightmost_x_forwarded_for");
-	}
-
-	if !ports.is_empty() {
-		out.set("global", "port", ports);
-	}
-
-	if !addresses.is_empty() {
-		out.set("global", "address", addresses);
 	}
 }
 
