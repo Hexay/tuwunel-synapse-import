@@ -37,7 +37,8 @@ token or event left by a shadow import shows as a mismatch):
   offline), message by message in order;
 - aliases, account data, room tags, push rules, filters, pushers (and the
   device each belongs to), read receipts, the `/notifications` list, and
-  local media (for a sample, byte for byte).
+  local media (for a sample, byte for byte), read from `media_store_path` or
+  the `synapse_media` storage provider as the import reads it.
 
 With `--import-delta --import-verify --import-verify-delta`, the per-room
 checks (version, listing, timeline, state, members, extremities and the deep

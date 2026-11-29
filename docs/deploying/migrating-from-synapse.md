@@ -187,7 +187,10 @@ servers, and every key in Synapse's signing key file and `old_signing_keys`,
 so past events still verify. A key that is only in `old_signing_keys` must
 have an `expired_ts` later than every event it signed: from room version 5,
 other servers refuse events signed after a key's expiry, and the import
-warns about each key whose `expired_ts` comes too early. Read receipts and
+warns about each key whose `expired_ts` comes too early. Fix it before the
+import (a dry run or a shadow import gives the warning first): the import
+writes `expired_ts` once, so after a finished import only a new import into
+an empty database changes it. Read receipts and
 presence Synapse already sent aren't sent again, and a to-device message
 Synapse took from a server isn't delivered twice when that server retries
 it. To replace the signing key later, put the new key at

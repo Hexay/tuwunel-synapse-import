@@ -40,8 +40,14 @@ where unset; Tuwunel's own is 24 MiB), TURN, URL previews (Synapse previewed
 any domain, Tuwunel needs an allowlist, so it writes `*`), `email` as `smtp`,
 registration and guest access, presence, OIDC providers and LDAP, `rc_login`
 as `rate_limiting.login`, one `synapse-s3-storage-provider` as the
-`synapse_media` storage provider, and `x_forwarded` listeners as
-`ip_source = "rightmost_x_forwarded_for"`. A `user_mapping_provider` whose
+`synapse_media` storage provider, and `x_forwarded` on every listener as
+`ip_source = "rightmost_x_forwarded_for"` (with `x_forwarded` on only some,
+`ip_source` stays unset and a comment says why: Tuwunel has one `ip_source`
+for every port, so it would trust the header from clients that reach a port
+directly). An OIDC provider with `attribute_requirements` gets
+`registration = false` and a refusal comment, as Tuwunel checks no claims:
+accounts the import linked still log in, so restrict the client at the IdP.
+A `user_mapping_provider` whose
 templates each read one claim (`{{ user.preferred_username }}`, optionally
 `| lower` for the localpart) becomes `subject_claim` and `userid_claims`; any
 other template, or a custom mapping module, is refused in a comment. Each
