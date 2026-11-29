@@ -77,7 +77,7 @@ root.
 - To build the book using Nix, run:
 `nix/pkgs/complement/bin/nix-build-and-cache just .#book`. Exporting
 `CACHIX_AUTH_TOKEN` first also uploads the result to the [binary
-cache](docs/development/nix.md).
+cache](https://matrix-construct.github.io/tuwunel/development/nix.html).
 
 Rust API documentation (rustdoc) is generated from the sourcecode contained
 in `src/` and deployed via CI to a directory within GitHub Pages adjacent to
