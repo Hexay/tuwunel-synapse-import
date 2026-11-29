@@ -2,24 +2,27 @@
 //! listed for its user at its event, with the same time, room, tag and
 //! actions; tuwunel lists nothing else, but for its own admin room.
 //!
-//! Scoped to a delta's rooms (`Options::rooms`), only their notifications are
-//! compared whole. A delta brings every room's list up to date, so the rest
-//! are still checked to be listed at the same events, and nothing else listed,
-//! but their contents aren't read: on a large server that's most of the time.
+//! Scoped to a delta's rooms (`Options::rooms`), only those rooms' lists are
+//! read, on both sides: tuwunel's through the importer's by-room index
+//! (`pusher::room_notification_counts`). Other rooms' lists aren't checked;
+//! a full verify does.
 
 use std::{
-	collections::{BTreeMap, BTreeSet, HashSet},
+	collections::{BTreeMap, BTreeSet},
 	pin::pin,
 };
 
 use futures::{StreamExt, TryStreamExt};
-use ruma::OwnedUserId;
+use ruma::{OwnedRoomId, OwnedUserId};
 use serde_json::Value;
 use tuwunel_core::{Result, info};
 use tuwunel_service::{Services, rooms::short::ShortRoomId};
 
 use super::{
-	super::notifications::{Lookups, list_sql, notified},
+	super::{
+		notifications::{Lookups, list_sql, notified, room_list_sql},
+		source::Param,
+	},
 	Ctx, Verification,
 };
 
@@ -28,33 +31,84 @@ const DOMAIN: &str = "notifications";
 /// A user's list, by event count, as JSON (tuwunel's `Notified` has no `Eq`).
 pub(super) type List = BTreeMap<u64, Value>;
 
-/// Synapse's list for one user: compared whole, or (outside a scope) by count.
-#[derive(Default)]
-struct Want {
-	whole: List,
-	counted: HashSet<u64>,
-}
+type Lists = BTreeMap<OwnedUserId, List>;
 
 pub(super) async fn verify(ctx: &mut Ctx<'_>) -> Result {
 	info!("Verifying notifications");
 	let services = ctx.services;
-	let scope = scope(ctx).await;
-	let mut expected: BTreeMap<OwnedUserId, Want> = BTreeMap::new();
+	let admin_room = admin_room(services).await;
+	let scope = ctx.options.rooms.clone();
+	let (mut expected, have) = match &scope {
+		| None => {
+			let expected = synapse_lists(ctx, list_sql(), None).await?;
+			let users: BTreeSet<OwnedUserId> = expected
+				.keys()
+				.chain(ctx.active.iter())
+				.cloned()
+				.collect();
+
+			let mut have = Lists::new();
+			for user_id in users {
+				let listed = listed(services, &user_id, admin_room).await;
+				have.insert(user_id, listed);
+			}
+
+			(expected, have)
+		},
+		| Some(rooms) => {
+			let mut expected = Lists::new();
+			let mut have = Lists::new();
+			for room_id in rooms {
+				for (user_id, list) in synapse_lists(ctx, room_list_sql(), Some(room_id)).await? {
+					expected.entry(user_id).or_default().extend(list);
+				}
+
+				listed_in_room(services, room_id, admin_room, &mut have).await;
+			}
+
+			(expected, have)
+		},
+	};
+
+	info!("Verifying notifications: both lists read");
+	let users: BTreeSet<OwnedUserId> = expected
+		.keys()
+		.chain(have.keys())
+		.cloned()
+		.collect();
+
+	let none = List::new();
+	for user_id in users {
+		let want = expected.remove(&user_id).unwrap_or_default();
+		compare(&mut ctx.out, &user_id, &want, have.get(&user_id).unwrap_or(&none));
+	}
+
+	Ok(())
+}
+
+/// Synapse's lists from `sql`, bound to `room_id` when given.
+async fn synapse_lists(
+	ctx: &mut Ctx<'_>,
+	sql: &str,
+	room_id: Option<&OwnedRoomId>,
+) -> Result<Lists> {
+	let services = ctx.services;
+	let room = room_id.map(|room_id| room_id.as_str());
+	let params: Vec<&dyn Param> = match &room {
+		| Some(room) => vec![room],
+		| None => Vec::new(),
+	};
+
+	let mut lists = Lists::new();
 	let mut lookups = Lookups::default();
-	let mut rows = pin!(ctx.source.stream(list_sql(), &[]).await?);
+	let mut rows = pin!(ctx.source.stream(sql, &params).await?);
 	while let Some(row) = rows.try_next().await? {
 		match notified(services, &mut lookups, &row).await {
 			| Ok((user_id, count, notified)) => {
-				let want = expected.entry(user_id).or_default();
-				if scope
-					.as_ref()
-					.is_none_or(|scope| scope.contains(&notified.sroomid))
-				{
-					want.whole
-						.insert(count, serde_json::to_value(&notified)?);
-				} else {
-					want.counted.insert(count);
-				}
+				lists
+					.entry(user_id)
+					.or_default()
+					.insert(count, serde_json::to_value(&notified)?);
 			},
 			| Err(e) => ctx.out.excuse(
 				DOMAIN,
@@ -64,47 +118,16 @@ pub(super) async fn verify(ctx: &mut Ctx<'_>) -> Result {
 		}
 	}
 
-	info!("Verifying notifications: Synapse's list read");
-	let users: BTreeSet<OwnedUserId> = expected
-		.keys()
-		.chain(ctx.active.iter())
-		.cloned()
-		.collect();
-
-	let admin_room = match services.admin.get_admin_room().await {
-		| Ok(room_id) => services
-			.short
-			.get_shortroomid(&room_id)
-			.await
-			.ok(),
-		| Err(_) => None,
-	};
-
-	for user_id in users {
-		let mut want = expected.remove(&user_id).unwrap_or_default();
-		let have = match scope {
-			| None => listed(services, &user_id, admin_room).await,
-			| Some(_) =>
-				listed_scoped(&mut ctx.out, services, &user_id, &mut want, admin_room).await,
-		};
-
-		compare(&mut ctx.out, &user_id, &want.whole, &have);
-	}
-
-	Ok(())
+	Ok(lists)
 }
 
-/// The scoped rooms' short ids; `None` when every room is checked.
-async fn scope(ctx: &Ctx<'_>) -> Option<HashSet<ShortRoomId>> {
-	let rooms = ctx.options.rooms.as_ref()?;
-	let mut short = HashSet::with_capacity(rooms.len());
-	for room_id in rooms {
-		if let Ok(id) = ctx.services.short.get_shortroomid(room_id).await {
-			short.insert(id);
-		}
-	}
-
-	Some(short)
+async fn admin_room(services: &Services) -> Option<ShortRoomId> {
+	let room_id = services.admin.get_admin_room().await.ok()?;
+	services
+		.short
+		.get_shortroomid(&room_id)
+		.await
+		.ok()
 }
 
 async fn listed(
@@ -121,46 +144,41 @@ async fn listed(
 		.await
 }
 
-/// Tallies the counted notifications, and returns the rest to compare whole:
-/// a count is one event, so one room, and only one not counted is read.
-async fn listed_scoped(
-	out: &mut Verification,
+/// What tuwunel lists in the room, by user. An index entry whose
+/// notification is gone is skipped: only the list itself counts.
+async fn listed_in_room(
 	services: &Services,
-	user_id: &OwnedUserId,
-	want: &mut Want,
+	room_id: &OwnedRoomId,
 	admin_room: Option<ShortRoomId>,
-) -> List {
-	let counts: Vec<u64> = services
+	have: &mut Lists,
+) {
+	let Ok(sroomid) = services.short.get_shortroomid(room_id).await else {
+		return;
+	};
+
+	if Some(sroomid) == admin_room {
+		return;
+	}
+
+	let counts: Vec<(OwnedUserId, u64)> = services
 		.pusher
-		.notification_counts(user_id)
+		.room_notification_counts(sroomid)
 		.collect()
 		.await;
 
-	let mut have = List::new();
-	for count in counts {
-		if want.counted.remove(&count) {
-			out.matched(DOMAIN);
-			continue;
-		}
-
+	for (user_id, count) in counts {
 		let Ok(notified) = services
 			.pusher
-			.get_notification(user_id, count)
+			.get_notification(&user_id, count)
 			.await
 		else {
 			continue;
 		};
 
-		if Some(notified.sroomid) != admin_room {
-			have.insert(count, serde_json::to_value(&notified).unwrap_or_default());
-		}
+		have.entry(user_id)
+			.or_default()
+			.insert(count, serde_json::to_value(&notified).unwrap_or_default());
 	}
-
-	for count in want.counted.drain() {
-		out.missing(DOMAIN, format!("{user_id} at {count}"), "not listed");
-	}
-
-	have
 }
 
 pub(super) fn compare(out: &mut Verification, user_id: &OwnedUserId, want: &List, have: &List) {

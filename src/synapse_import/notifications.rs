@@ -49,6 +49,13 @@ pub(super) fn list_sql() -> &'static str {
 	 (SELECT name FROM users) ORDER BY a.stream_ordering"
 }
 
+/// `list_sql`'s rows in the room `$1`.
+pub(super) fn room_list_sql() -> &'static str {
+	"SELECT a.user_id, a.event_id, a.actions, a.highlight, a.profile_tag, e.received_ts FROM \
+	 event_push_actions a JOIN events e USING (event_id) WHERE a.notif = 1 AND a.room_id = $1 \
+	 AND a.user_id IN (SELECT name FROM users) ORDER BY a.stream_ordering"
+}
+
 /// Rows come an event at a time, one per notified member, mostly with the
 /// same few action lists, so both lookups are cached.
 #[derive(Default)]

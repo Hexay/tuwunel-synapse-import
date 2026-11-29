@@ -98,6 +98,8 @@ pub use self::{
 
 const STARTED_MARKER: &str = "synapse_import";
 const FINISHED_MARKER: &str = "synapse_import_finished";
+/// The notification list is indexed by room (`pusher::index_notifications`).
+const INDEXED_MARKER: &str = "synapse_import_notifications_indexed";
 
 /// Runs a phase unless an earlier run already stamped it done.
 macro_rules! phase {

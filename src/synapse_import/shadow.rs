@@ -21,7 +21,7 @@ use tuwunel_service::Services;
 
 pub(super) use self::window::{Since, Window, delta_rooms, held};
 use super::{
-	Import, Report, STARTED_MARKER, marker_present,
+	INDEXED_MARKER, Import, Report, STARTED_MARKER, marker_present,
 	source::{Dialect, Source},
 	stamp,
 };
@@ -221,14 +221,15 @@ pub(super) async fn tagged_rooms(source: &Source) -> Result<BTreeSet<(String, St
 		.collect())
 }
 
-/// Every `synapse_import_<phase>` marker; rooms, the shadow's own and the
-/// media pre-sync's are kept.
+/// Every `synapse_import_<phase>` marker; rooms, the shadow's own, the media
+/// pre-sync's and the notification index's are kept.
 async fn clear_phase_markers(services: &Services) {
-	const KEEP: [&str; 4] = [
+	const KEEP: [&str; 5] = [
 		"synapse_import_room:",
 		"synapse_import_shadow",
 		"synapse_import_delta",
 		"synapse_import_media_presync",
+		INDEXED_MARKER,
 	];
 
 	let global = &services.db["global"];
