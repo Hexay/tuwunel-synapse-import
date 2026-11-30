@@ -26,15 +26,14 @@ database:
 | Small database (a few hundred events), debug build | 7 s | 2 s | 4 s |
 | Small database, SQLite, debug build | 8 s | 3 s | 4 s |
 
-The delta's scoped verify took 1.4 s (release; 19.9 s debug)
-against 16.7 s (132.6 s) for the full one. One of the 3 rooms it
-entered holds 980,980 of the 982,729 notifications: those from before the
-shadow are compared by who is listed at which event, through the by-room
-index a shadow import keeps (a plain import doesn't write it), and only the
-newer ones in full. A delta without
-`--import-verify` leaves all verifying to a later `--import-verify-only`.
-The delta also ran beside a live Synapse with MAS (a user registered and a
-login made in MAS after the shadow), untimed; it wasn't run at 2.6 GB.
+The delta's scoped verify took 1.4 s (release; 19.9 s debug) against
+16.7 s (132.6 s) for the full one. One of the 3 rooms it entered holds
+980,980 of the 982,729 notifications: those from before the shadow are
+compared by who is listed at which event, through the by-room index a
+shadow import keeps (a plain import doesn't write it), and only the newer
+ones in full. A delta without `--import-verify` leaves all verifying to a
+later `--import-verify-only`. The delta also ran, untimed, beside a live
+Synapse with MAS; none ran at 2.6 GB.
 
 The current build trims the allocator during big rooms, which halves the
 peak on the 2.6 GB database. Measured with it (a quieter hour, release
@@ -43,7 +42,7 @@ differ slightly as the test databases were rebuilt):
 
 | Synapse database | Events | Import | Peak memory | `--import-verify-only` |
 |---|---|---|---|---|
-| 1.0 GB | 34,035 to 34,153 | 5 to 8 s | 310 to 350 MiB | |
+| 1.0 GB | 34,035 to 34,154 | 5 to 8 s | 300 to 350 MiB | |
 | 2.6 GB (as above) | 303,047 to 303,149 | 85 to 102 s | 2.4 to 2.5 GB | |
 | 4.7 GB, one room of 20,000 members and 800,000 messages, 5,000 rooms | 987,047 | 279 to 370 s | 3.1 GB | 39 s, 1.6 GB |
 
@@ -297,6 +296,5 @@ matrix-synapse`, `/matrix/synapse/config/homeserver.yaml`).
 6. Keep Synapse's data directories and database until you are satisfied.
 
 The migration harness rehearses steps 2 to 5 locally with the units' flags,
-mounts and names (`fixtures/mdad/rehearse.sh`). That rehearsal isn't a
-playbook run: Ansible, Traefik and the playbook's own templating weren't
-involved.
+mounts and names (`fixtures/mdad/rehearse.sh`), not a playbook run: Ansible,
+Traefik and the playbook's own templating weren't involved.
