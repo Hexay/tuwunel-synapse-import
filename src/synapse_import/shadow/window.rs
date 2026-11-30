@@ -152,6 +152,10 @@ impl Since {
 	}
 
 	pub(crate) fn params(&self) -> [i64; 2] { [self.stream, self.ex_outlier] }
+
+	/// The highest stream position the delta doesn't read again: an event
+	/// there was persisted before the shadow, not live since.
+	pub(crate) fn read_up_to(&self) -> i64 { self.stream }
 }
 
 /// Whether tuwunel already holds an event as Synapse does: in the timeline

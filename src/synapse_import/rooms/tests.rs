@@ -13,7 +13,7 @@ use super::{
 };
 
 #[tokio::test]
-async fn only_events_synapse_backfilled_are_older_than_the_room() {
+async fn only_events_from_before_the_shadow_are_older_than_the_room() {
 	let db = TempDb::new(
 		"older",
 		"CREATE TABLE events (event_id TEXT, room_id TEXT, topological_ordering BIGINT, \
@@ -22,13 +22,13 @@ async fn only_events_synapse_backfilled_are_older_than_the_room() {
 		 CREATE TABLE event_to_state_groups (event_id TEXT, state_group BIGINT);
 		 CREATE TABLE rejections (event_id TEXT);
 		 INSERT INTO events VALUES ('$backfilled', '!r:x', 3, -20, 0, NULL),
-		   ('$forked_live', '!r:x', 4, 120, 0, NULL), ('$newer', '!r:x', 12, 121, 0, NULL),
-		   ('$outlier', '!r:x', 2, -21, 1, NULL);
+		   ('$deoutliered', '!r:x', 5, 40, 0, NULL), ('$forked_live', '!r:x', 4, 120, 0, NULL),
+		   ('$newer', '!r:x', 12, 121, 0, NULL), ('$outlier', '!r:x', 2, -21, 1, NULL);
 		 INSERT INTO event_json SELECT event_id, '{}' FROM events;",
 	);
 
-	// The shadow's oldest event in tuwunel is at depth 10, its lowest position -10.
-	let older: Vec<String> = older_than(&db.source().await, room_id!("!r:x"), 10, -10)
+	// The shadow's oldest event in tuwunel is at depth 10; it read positions up to 100.
+	let older: Vec<String> = older_than(&db.source().await, room_id!("!r:x"), 10, 100)
 		.await
 		.expect("the query runs")
 		.map_ok(|placement| placement.event_id.to_string())
@@ -38,7 +38,7 @@ async fn only_events_synapse_backfilled_are_older_than_the_room() {
 
 	assert_eq!(
 		older,
-		["$backfilled"],
+		["$deoutliered", "$backfilled"],
 		"a live event below the depth is appended, not prepended"
 	);
 }

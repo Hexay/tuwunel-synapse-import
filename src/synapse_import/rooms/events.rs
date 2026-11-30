@@ -157,18 +157,20 @@ pub(crate) async fn timeline(
 	placements(source, room_id, rows, "e.topological_ordering, e.stream_ordering").await
 }
 
-/// The room's timeline events below `depth` that Synapse backfilled, numbering
-/// them below `backfilled_below`, newest first. A live event can sit below
-/// `depth` too, from a fork; it is appended, never prepended.
+/// The room's timeline events below `depth` at stream positions up to
+/// `before_shadow`, newest first: Synapse's backfill, numbered below every
+/// position, and outliers it held before the shadow and backfill made timeline
+/// events, which keep theirs. Synapse's sync never delivers either. An event
+/// persisted live since, from a fork below `depth` too, is appended.
 pub(crate) async fn older_than(
 	source: &Source,
 	room_id: &RoomId,
 	depth: i64,
-	backfilled_below: i64,
+	before_shadow: i64,
 ) -> Result<impl Stream<Item = Result<Placement>> + Send + use<>> {
-	let positions = [depth, backfilled_below];
+	let positions = [depth, before_shadow];
 	let rows = Rows {
-		condition: "AND e.topological_ordering < $2 AND e.stream_ordering < $3",
+		condition: "AND e.topological_ordering < $2 AND e.stream_ordering <= $3",
 		positions: &positions,
 	};
 

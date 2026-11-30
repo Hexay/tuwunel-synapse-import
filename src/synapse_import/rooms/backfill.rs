@@ -1,8 +1,8 @@
 //! A delta's share of what Synapse backfilled since the shadow
-//! (`shadow::backfill`): stored as outliers, then each backfilled timeline
-//! event older than the room's oldest in tuwunel given its state and
-//! prepended, newest first. Current state is left alone: the room's import
-//! resets it after.
+//! (`shadow::backfill`): stored as outliers, then each timeline event older
+//! than the room's oldest in tuwunel, at a position the shadow had read
+//! (`events::older_than`), given its state and prepended, newest first.
+//! Current state is left alone: the room's import resets it after.
 
 use std::{collections::HashSet, pin::pin};
 
@@ -46,8 +46,7 @@ pub(super) async fn prepend(
 		.await
 		.unwrap_or(i64::MAX);
 
-	let mut older =
-		pin!(events::older_than(source, room_id, depth, since.backfilled_below).await?);
+	let mut older = pin!(events::older_than(source, room_id, depth, since.read_up_to()).await?);
 	while let Some(placement) = older.try_next().await? {
 		let Placement {
 			event_id,
