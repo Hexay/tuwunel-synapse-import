@@ -46,7 +46,7 @@ pub(super) async fn prepend(
 		.await
 		.unwrap_or(i64::MAX);
 
-	let mut older = pin!(events::older_than(source, room_id, depth, since.read_up_to()).await?);
+	let mut older = pin!(events::older_than(source, room_id, depth, since.shadow_max).await?);
 	while let Some(placement) = older.try_next().await? {
 		let Placement {
 			event_id,

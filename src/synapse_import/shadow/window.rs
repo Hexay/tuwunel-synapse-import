@@ -23,6 +23,10 @@ pub(crate) struct Since {
 
 	/// The shadow's lowest position: Synapse numbers backfill below it.
 	pub(crate) backfilled_below: i64,
+
+	/// The shadow's highest position: an event at or below it was persisted
+	/// before the shadow, not live since.
+	pub(crate) shadow_max: i64,
 }
 
 pub(crate) struct Window {
@@ -43,6 +47,7 @@ impl Window {
 			stream: events_since(watermark.events_max, watermark.events_persisted),
 			ex_outlier: watermark.ex_outlier_max.saturating_sub(SLACK),
 			backfilled_below: watermark.events_min,
+			shadow_max: watermark.events_max,
 		};
 
 		let rows = source
@@ -152,10 +157,6 @@ impl Since {
 	}
 
 	pub(crate) fn params(&self) -> [i64; 2] { [self.stream, self.ex_outlier] }
-
-	/// The highest stream position the delta doesn't read again: an event
-	/// there was persisted before the shadow, not live since.
-	pub(crate) fn read_up_to(&self) -> i64 { self.stream }
 }
 
 /// Whether tuwunel already holds an event as Synapse does: in the timeline
@@ -226,6 +227,7 @@ mod tests {
 			stream: 5,
 			ex_outlier: 7,
 			backfilled_below: -3,
+			shadow_max: 9,
 		};
 		assert_eq!(Since::condition_of(None, 1), "");
 		let condition = Since::condition_of(Some(since), 1);
