@@ -21,13 +21,13 @@ database:
 
 | | Plain import | Delta with `--import-verify-delta` (downtime) | Full `--import-verify-only` after |
 |---|---|---|---|
-| 1.0 GB database, release build (two runs) | 10 to 11 s | 9 s | 14 s |
-| 1.0 GB database, debug build (two runs) | 54 to 56 s | 22 s | 119 to 133 s |
-| Small database (a few hundred events), debug build | 8 s | 2 s | 3 s |
-| Small database, SQLite, debug build | 10 s | 2 s | 3 s |
+| 1.0 GB database, release build | 13 s | 9 s | 16 to 17 s |
+| 1.0 GB database, debug build | 48 s | 21 s | 124 to 134 s |
+| Small database (a few hundred events), debug build | 7 s | 2 s | 4 s |
+| Small database, SQLite, debug build | 8 s | 3 s | 4 s |
 
-The delta's scoped verify took 1.4 s (release; 19.4 to 19.9 s debug)
-against 14.0 s (118 to 133 s) for the full one. One of the 3 rooms it
+The delta's scoped verify took 1.4 s (release; 19.9 s debug)
+against 16.7 s (132.6 s) for the full one. One of the 3 rooms it
 entered holds 980,980 of the 982,729 notifications: those from before the
 shadow are compared by who is listed at which event, through the by-room
 index a shadow import keeps (a plain import doesn't write it), and only the
