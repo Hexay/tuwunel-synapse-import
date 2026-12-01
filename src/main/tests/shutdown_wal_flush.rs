@@ -49,7 +49,9 @@ impl Drop for DatabasePath {
 fn a_write_under_a_held_cork_survives_shutdown() -> Result { phase("held-cork", write_held) }
 
 #[test]
-fn a_write_under_a_dropped_cork_survives_exit() -> Result { phase("dropped-cork", write_then_exit) }
+fn a_write_under_a_dropped_cork_survives_exit() -> Result {
+	phase("dropped-cork", write_then_exit)
+}
 
 /// The parent runs `name` in a child, then reads the row back.
 ///
