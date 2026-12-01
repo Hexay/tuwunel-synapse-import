@@ -82,7 +82,8 @@ pub fn exec_if_requested(server: &Arc<Server>, runtime: &Runtime, args: &Args) -
 		};
 
 		let imported = match importing {
-			| true => synapse_import::import(&services, &import)
+			// Boxed: inline, the import's future nests past the compiler's query depth limit.
+			| true => Box::pin(synapse_import::import(&services, &import))
 				.await
 				.map(Some),
 			| false => Ok(None),
