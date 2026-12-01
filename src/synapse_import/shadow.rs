@@ -12,6 +12,8 @@
 mod backfill;
 mod prune;
 mod refusals;
+#[cfg(test)]
+mod tests;
 mod window;
 
 use std::collections::BTreeSet;
@@ -22,7 +24,7 @@ use tuwunel_core::{Err, Result, err, info};
 use tuwunel_service::Services;
 
 pub(super) use self::{
-	backfill::oldest_depth,
+	backfill::pinned_oldest_depth,
 	window::{Since, Window, delta_rooms, held},
 };
 use super::{
@@ -46,6 +48,10 @@ pub(super) struct Watermark {
 	#[serde(default)]
 	pub(super) events_persisted: Option<i64>,
 
+	/// The same for backfill (`window::persisted_backfill_position`).
+	#[serde(default)]
+	pub(super) backfill_persisted: Option<i64>,
+
 	/// Outliers Synapse later moved into a timeline are numbered in this
 	/// stream, not by their event's position.
 	pub(super) ex_outlier_max: i64,
@@ -55,6 +61,12 @@ pub(super) struct Watermark {
 	/// (user, room) pairs with tags: tuwunel also copies tags into an
 	/// upgraded room itself, which a delta must leave alone.
 	pub(super) tagged: BTreeSet<(String, String)>,
+}
+
+impl Watermark {
+	fn backfilled_below(&self) -> i64 {
+		window::backfilled_below(self.events_min, self.backfill_persisted)
+	}
 }
 
 /// What a database holds of the shadow workflow.
@@ -163,6 +175,7 @@ pub(super) async fn record(services: &Services, source: &Source) -> Result {
 		events_max: events.first().map_or(0, |row| row.get(0)),
 		events_min: events.first().map_or(0, |row| row.get(1)),
 		events_persisted: window::persisted_position(source).await?,
+		backfill_persisted: window::persisted_backfill_position(source).await?,
 		ex_outlier_max: ex_outlier.first().map_or(0, |row| row.get(0)),
 		erased: erased_users(source).await?,
 		tagged: tagged_rooms(source).await?,
@@ -259,38 +272,5 @@ async fn clear_phase_markers(services: &Services) {
 		{
 			global.remove(&key);
 		}
-	}
-}
-
-#[cfg(test)]
-mod tests {
-	use super::{Held, mode_refusal};
-
-	const STOPPED: Held = Held::Shadow { finished: false };
-	const FINISHED: Held = Held::Shadow { finished: true };
-
-	#[test]
-	fn a_stopped_shadow_continues_as_a_shadow_or_a_delta_only() {
-		assert_eq!(mode_refusal(STOPPED, true, false), None);
-		assert_eq!(mode_refusal(STOPPED, false, true), None);
-		let plain = mode_refusal(STOPPED, false, false).expect("a plain run is refused");
-		assert!(plain.contains("stopped partway"), "{plain}");
-	}
-
-	#[test]
-	fn a_finished_shadow_takes_only_a_delta() {
-		assert_eq!(mode_refusal(FINISHED, false, true), None);
-		assert!(mode_refusal(FINISHED, false, false).is_some());
-		assert!(mode_refusal(FINISHED, true, false).is_some());
-	}
-
-	#[test]
-	fn a_delta_needs_a_shadow_and_a_shadow_a_new_database() {
-		assert!(mode_refusal(Held::Nothing, false, true).is_some());
-		assert!(mode_refusal(Held::Plain, false, true).is_some());
-		assert!(mode_refusal(Held::Plain, true, false).is_some());
-		assert_eq!(mode_refusal(Held::Nothing, true, false), None);
-		assert_eq!(mode_refusal(Held::Nothing, false, false), None);
-		assert_eq!(mode_refusal(Held::Plain, false, false), None);
 	}
 }

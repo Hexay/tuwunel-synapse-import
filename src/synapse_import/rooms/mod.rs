@@ -5,6 +5,7 @@ mod backfill;
 mod event_state;
 mod events;
 mod forgotten;
+mod gap_plan;
 mod gaps;
 mod out_of_band;
 mod redactions;
@@ -23,8 +24,8 @@ use tuwunel_service::Services;
 
 use self::workers::Pending;
 pub(crate) use self::{
-	backfill::plan as plan_gap_fill,
 	events::{convert, soft_failed, timeline},
+	gap_plan::plan as plan_gap_fill,
 	out_of_band::{ENDED, OUT_OF_BAND},
 };
 use super::{

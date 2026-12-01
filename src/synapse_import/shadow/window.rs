@@ -21,7 +21,7 @@ pub(crate) struct Since {
 	stream: i64,
 	ex_outlier: i64,
 
-	/// The shadow's lowest position: Synapse numbers backfill below it.
+	/// Synapse numbers backfill since the shadow below this (`backfilled_below`).
 	pub(crate) backfilled_below: i64,
 
 	/// The shadow's highest position: an event at or below it was persisted
@@ -46,7 +46,7 @@ impl Window {
 		let since = Since {
 			stream: events_since(watermark.events_max, watermark.events_persisted),
 			ex_outlier: watermark.ex_outlier_max.saturating_sub(SLACK),
-			backfilled_below: watermark.events_min,
+			backfilled_below: watermark.backfilled_below(),
 			shadow_max: watermark.events_max,
 		};
 
@@ -96,12 +96,38 @@ pub(super) fn events_since(events_max: i64, persisted: Option<i64>) -> i64 {
 	persisted.map_or(slack, |persisted| slack.min(persisted))
 }
 
+/// The bound below which a delta reads backfill again: backfill is numbered
+/// down from -1 and committed out of order as the forward stream is, so the
+/// snapshot's lowest position takes the same slack, toward 0, and stops no
+/// lower than a lagging writer's backfill position.
+pub(super) fn backfilled_below(events_min: i64, persisted: Option<i64>) -> i64 {
+	let slack = events_min.saturating_add(crate::failpoint::delta_slack(SLACK));
+	persisted
+		.map_or(slack, |persisted| slack.max(persisted))
+		.min(0)
+}
+
 /// The lowest position any events writer has reported fully persisted; every
 /// event below it was committed when the snapshot was taken.
 pub(super) async fn persisted_position(source: &Source) -> Result<Option<i64>> {
-	let rows = source
-		.rows("SELECT min(stream_id) FROM stream_positions WHERE stream_name = 'events'", &[])
-		.await?;
+	stream_position(
+		source,
+		"SELECT min(stream_id) FROM stream_positions WHERE stream_name = 'events'",
+	)
+	.await
+}
+
+/// The same for backfill, whose positions count down: the highest writer's.
+pub(super) async fn persisted_backfill_position(source: &Source) -> Result<Option<i64>> {
+	stream_position(
+		source,
+		"SELECT max(stream_id) FROM stream_positions WHERE stream_name = 'backfill'",
+	)
+	.await
+}
+
+async fn stream_position(source: &Source, sql: &str) -> Result<Option<i64>> {
+	let rows = source.rows(sql, &[]).await?;
 
 	Ok(rows
 		.first()
@@ -192,7 +218,10 @@ pub(crate) async fn held(services: &Services, event_id: &str, outlier: bool) -> 
 
 #[cfg(test)]
 mod tests {
-	use super::{super::super::source::TempDb, SLACK, Since, events_since, persisted_position};
+	use super::{
+		super::super::source::TempDb, SLACK, Since, backfilled_below, events_since,
+		persisted_backfill_position, persisted_position,
+	};
 
 	#[tokio::test]
 	async fn a_lagging_event_writer_moves_the_window_back() {
@@ -219,6 +248,30 @@ mod tests {
 			50_000 - SLACK,
 			"a shadow recorded before writers were"
 		);
+	}
+
+	#[tokio::test]
+	async fn backfill_committed_after_the_snapshot_is_read_again() {
+		let db = TempDb::new(
+			"backfill_writers",
+			"CREATE TABLE stream_positions (stream_name TEXT, instance_name TEXT, stream_id \
+			 BIGINT);
+			 INSERT INTO stream_positions VALUES ('backfill', 'persister1', -50000), ('backfill', \
+			 'persister2', -30000), ('events', 'persister1', 9);",
+		);
+
+		let persisted = persisted_backfill_position(&db.source().await)
+			.await
+			.expect("the query runs");
+		assert_eq!(persisted, Some(-30_000), "the lagging writer counts down least");
+		assert_eq!(backfilled_below(-50_000, persisted), -30_000, "behind persister2");
+		assert_eq!(
+			backfilled_below(-50_000, Some(-49_990)),
+			-50_000 + SLACK,
+			"an id allocated before the snapshot's lowest and committed after it"
+		);
+		assert_eq!(backfilled_below(-50_000, None), -50_000 + SLACK, "one writer");
+		assert_eq!(backfilled_below(-20, None), 0, "never a live event's position");
 	}
 
 	#[test]

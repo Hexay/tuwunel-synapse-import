@@ -1,30 +1,34 @@
 //! A delta's share of what Synapse backfilled since the shadow
 //! (`shadow::backfill`): stored as outliers, then each timeline event given its
 //! state and placed, newest first. One older than the room's oldest in
-//! tuwunel, at a position the shadow had read (`events::older_than`), is
-//! prepended; one inside the room's history goes into the reserved
-//! mid-history gap it lies in (`plan`, the service's `timeline/gap`).
-//! Current state is left alone: the room's import resets it after.
+//! tuwunel before the delta, at a position the shadow had read
+//! (`events::older_than`), is prepended; one inside the room's history goes
+//! into the reserved mid-history gap it lies in (`gap_plan`, the service's
+//! `timeline/gap`). Current state is left alone: the room's import resets it
+//! after.
+//!
+//! A rerun of an interrupted delta splits the room at the same depth
+//! (`shadow::pinned_oldest_depth`), and indexes and records the position of
+//! each event an earlier run placed again: the service stores an event and
+//! indexes it apart, and its position is recorded after.
 
 use std::{collections::HashSet, pin::pin};
 
 use futures::TryStreamExt;
 use ruma::{CanonicalJsonObject, OwnedUserId, RoomId, RoomVersionId};
-use tuwunel_core::{Err, Result};
+use tuwunel_core::{Result, warn};
 use tuwunel_matrix::PduEvent;
-use tuwunel_service::{
-	Services,
-	rooms::timeline::{ImportGap, RawPduId},
-};
+use tuwunel_service::{Services, rooms::timeline::RawPduId};
 
 use super::{
 	super::{
 		Report,
-		shadow::{Since, held, oldest_depth},
+		shadow::{Since, held, pinned_oldest_depth},
 		source::Source,
 	},
 	event_state::EventStates,
 	events::{self, Placement, Rows},
+	gap_plan::{Plan, plan},
 };
 
 #[expect(clippy::too_many_arguments)]
@@ -38,6 +42,7 @@ pub(super) async fn prepend(
 	states: &mut EventStates,
 	report: &mut Report,
 ) -> Result {
+	let oldest = pinned_oldest_depth(services, room_id).await;
 	let below = [since.backfilled_below];
 	let rows = Rows {
 		condition: "AND e.stream_ordering < $2",
@@ -48,11 +53,14 @@ pub(super) async fn prepend(
 		.await?;
 
 	// Without a timeline here yet, the room's whole timeline is older.
-	let oldest = oldest_depth(services, room_id).await;
 	let depth = oldest.unwrap_or(i64::MAX);
 
 	let mut older = pin!(events::older_than(source, room_id, depth, since.shadow_max).await?);
 	while let Some(placement) = older.try_next().await? {
+		if repaired(services, &placement).await? {
+			continue;
+		}
+
 		let Some((pdu, json)) = ready(services, source, &placement, states, report).await? else {
 			continue;
 		};
@@ -73,9 +81,11 @@ pub(super) async fn prepend(
 }
 
 /// The events Synapse backfilled into the room's history at or above `depth`
-/// that tuwunel lacks, each into the gap `plan` gives it. An outlier backfill
-/// made a timeline event keeps its position (`events::backfilled_within`):
-/// one that fits no gap is appended, as before.
+/// that tuwunel lacks, each into the gap `plan` gives it. Only those ready to
+/// place are planned, so one without state takes no count. An outlier
+/// backfill made a timeline event keeps its position
+/// (`events::backfilled_within`): one that fits no gap is appended, as before;
+/// a required one is reported, `refusals` having let the delta through.
 async fn fill_gaps(
 	services: &Services,
 	source: &Source,
@@ -97,7 +107,11 @@ async fn fill_gaps(
 		.await?
 	);
 	while let Some(placement) = within.try_next().await? {
-		if !held(services, placement.event_id.as_str(), false).await {
+		if !repaired(services, &placement).await?
+			&& ready(services, source, &placement, states, report)
+				.await?
+				.is_some()
+		{
 			pending.push(placement);
 		}
 	}
@@ -114,19 +128,24 @@ async fn fill_gaps(
 		})
 		.collect();
 
-	let Some(Plan { mut gaps, into }) = plan(services, room_id, &events).await else {
-		return Err!("Synapse backfilled history into {room_id} that no gap of it has room for");
-	};
+	let Plan { mut gaps, into, fits_required } = plan(services, room_id, &events).await;
+	if !fits_required {
+		warn!("Synapse backfilled history into {room_id} that no gap of it has room for");
+	}
 
 	for (placement, gap) in pending.iter().zip(into) {
 		let Some(gap) = gap else {
+			if placement.synapse_position.1 < since.backfilled_below {
+				report.skip(format!(
+					"{room_id} event {}: Synapse backfilled it into the room's history where no \
+					 gap the shadow reserved has room",
+					placement.event_id
+				));
+			}
 			continue;
 		};
 
-		let Some((pdu, json)) = ready(services, source, placement, states, report).await? else {
-			continue;
-		};
-
+		let (pdu, json) = stored(services, placement).await?;
 		let pdu_id = services
 			.timeline
 			.insert_imported_in_gap(&mut gaps[gap], &pdu, &json)
@@ -143,43 +162,6 @@ async fn fill_gaps(
 	Ok(())
 }
 
-pub(crate) struct Plan {
-	gaps: Vec<ImportGap>,
-
-	/// Per event, the index of its gap; `None` for one left to append.
-	into: Vec<Option<usize>>,
-}
-
-/// The gap each event at its depth (newest first) goes into: the first that
-/// it lies in with counts left. `None` when a required event fits none, which
-/// refuses the delta (`shadow::refusals`); the others are left out.
-pub(crate) async fn plan(
-	services: &Services,
-	room_id: &RoomId,
-	events: &[(i64, bool)],
-) -> Option<Plan> {
-	let gaps = services.timeline.import_gaps(room_id).await;
-	let mut free: Vec<u64> = gaps.iter().map(ImportGap::free).collect();
-	let mut into = Vec::with_capacity(events.len());
-	for &(depth, required) in events {
-		let gap = u64::try_from(depth).ok().and_then(|depth| {
-			gaps.iter()
-				.zip(&free)
-				.position(|(gap, &free)| free > 0 && gap.fits(depth))
-		});
-
-		match gap {
-			| Some(gap) => free[gap] = free[gap].saturating_sub(1),
-			| None if required => return None,
-			| None => {},
-		}
-
-		into.push(gap);
-	}
-
-	Some(Plan { gaps, into })
-}
-
 /// The stored outlier of a placement, once given its state; `None` for one
 /// held, not stored (already reported), without state, or soft-failed
 /// (counted).
@@ -190,23 +172,13 @@ async fn ready(
 	states: &mut EventStates,
 	report: &mut Report,
 ) -> Result<Option<(PduEvent, CanonicalJsonObject)>> {
-	let event_id = &placement.event_id;
-	if held(services, event_id.as_str(), false).await {
+	if held(services, placement.event_id.as_str(), false).await {
 		return Ok(None);
 	}
 
-	let Ok(json) = services
-		.timeline
-		.get_outlier_pdu_json(event_id)
-		.await
-	else {
+	let Ok((pdu, json)) = stored(services, placement).await else {
 		return Ok(None);
 	};
-
-	let pdu = services
-		.timeline
-		.get_outlier_pdu(event_id)
-		.await?;
 
 	if states
 		.state_before(services, source, &pdu, placement.state_group, report)
@@ -219,12 +191,48 @@ async fn ready(
 	if placement.soft_failed {
 		services
 			.pdu_metadata
-			.mark_event_soft_failed(event_id);
+			.mark_event_soft_failed(&placement.event_id);
 		Report::count(&mut report.soft_failed);
 		return Ok(None);
 	}
 
 	Ok(Some((pdu, json)))
+}
+
+async fn stored(
+	services: &Services,
+	placement: &Placement,
+) -> Result<(PduEvent, CanonicalJsonObject)> {
+	let event_id = &placement.event_id;
+	let json = services
+		.timeline
+		.get_outlier_pdu_json(event_id)
+		.await?;
+	let pdu = services
+		.timeline
+		.get_outlier_pdu(event_id)
+		.await?;
+
+	Ok((pdu, json))
+}
+
+/// Whether an earlier run placed the event; if so, indexes it and records its
+/// position again, which that run may have stopped before.
+async fn repaired(services: &Services, placement: &Placement) -> Result<bool> {
+	let Ok(pdu_id) = services
+		.timeline
+		.get_pdu_id(&placement.event_id)
+		.await
+	else {
+		return Ok(false);
+	};
+
+	let pdu = services.timeline.get_pdu_from_id(&pdu_id).await?;
+	services
+		.timeline
+		.index_imported_pdu(&pdu_id, &pdu);
+	record(services, placement, &pdu_id);
+	Ok(true)
 }
 
 fn record(services: &Services, placement: &Placement, pdu_id: &RawPduId) {

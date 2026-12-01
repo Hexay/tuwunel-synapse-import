@@ -23,7 +23,9 @@ pub struct ImportGap {
 	next: u64,
 	top: u64,
 
-	/// The depth of the gap's lowest stored event.
+	/// The depth of the gap's lowest stored event. An event at that depth
+	/// fits below it: backfill numbers below every live event, and an earlier
+	/// run of the same fill stored the newer of two forks first.
 	above: u64,
 
 	/// The depth of the room's nearest event below the gap's counts.
@@ -34,7 +36,7 @@ impl ImportGap {
 	/// Whether an event at `depth` lies between the events around the gap.
 	#[must_use]
 	pub fn fits(&self, depth: u64) -> bool {
-		depth < self.above && self.below.is_none_or(|below| depth >= below)
+		depth <= self.above && self.below.is_none_or(|below| depth >= below)
 	}
 
 	/// The events the gap's counts still hold.
@@ -130,6 +132,13 @@ pub async fn insert_imported_in_gap(
 	Ok(pdu_id)
 }
 
+/// Indexes an imported event's searchable content again, for one stored by a
+/// run that stopped before it indexed it.
+#[implement(super::super::Service)]
+pub fn index_imported_pdu(&self, pdu_id: &RawPduId, pdu: &PduEvent) {
+	self.index_backfilled_pdu(u64::from_be_bytes(pdu_id.shortroomid()), pdu_id, pdu);
+}
+
 /// Moves the gap's row to its new lowest event, as a fill from peers does;
 /// the next `/messages` fill closes it once nothing is missing.
 #[implement(super::super::Service)]
@@ -167,7 +176,8 @@ mod tests {
 		let between = gap(Some(20));
 		assert!(between.fits(20), "a fork at the depth below");
 		assert!(between.fits(49));
-		assert!(!between.fits(50), "not at the depth of the event after the gap");
+		assert!(between.fits(50), "a fork at the depth of the event after the gap");
+		assert!(!between.fits(51), "not above the event after the gap");
 		assert!(!between.fits(19), "older than the event below the gap");
 		assert!(gap(None).fits(0), "nothing below the gap");
 		assert_eq!(between.free(), 89, "the counts between 10 and 100, both exclusive");
