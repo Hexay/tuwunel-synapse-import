@@ -17,6 +17,11 @@
 //! and `Drop` lowers it, so a guard's scope delimits the coalescing window;
 //! nested guards compose, and per-write flushing resumes only when the last one
 //! drops.
+//!
+//! The count is process-wide, so a cork also defers the flush of every other
+//! task's write made while it is held. The last guard to drop therefore always
+//! flushes: otherwise those writes would wait for the next uncorked write, and
+//! a process ending before one (a shutdown or a kill) loses them.
 
 use std::sync::Arc;
 
@@ -46,8 +51,8 @@ impl Database {
 	/// Open a coalescing window without forcing a flush when it closes.
 	///
 	/// Per-write WAL flushing is suppressed for the guard's lifetime; the
-	/// buffered records are left for the next uncorked write (or RocksDB) to
-	/// flush. Use when the burst need not be durable at any particular point.
+	/// buffered records are flushed when the last live cork drops, not
+	/// necessarily this one.
 	#[inline]
 	#[must_use]
 	pub fn cork(&self) -> Cork { Cork::new(&self.engine, false, false) }
@@ -81,11 +86,12 @@ impl Cork {
 }
 
 impl Drop for Cork {
-	/// Lower the cork count, then flush and/or sync the WAL per the policy.
+	/// Lower the cork count, then flush and/or sync the WAL per the policy;
+	/// the last cork always flushes.
 	fn drop(&mut self) {
-		self.engine.uncork();
+		let last = self.engine.uncork();
 
-		if self.flush {
+		if (self.flush || last) && !self.engine.is_read_only() {
 			self.engine
 				.flush()
 				.inspect_err(|error| error!(%error, "Failed to flush the write-ahead log."))

@@ -139,6 +139,13 @@ pub(crate) async fn stop(services: Arc<Services>) -> Result {
 	// unload and explode.
 	services.stop().await;
 
+	// The Database usually leaks below, so RocksDB never closes: a write still
+	// held in its WAL buffer (manual_wal_flush) would die with the process.
+	let synced = match services.db.is_read_only() {
+		| true => Ok(()),
+		| false => services.db.engine.sync(),
+	};
+
 	// Check that Services and Database will drop as expected, The complex of Arc's
 	// used for various components can easily lead to references being held
 	// somewhere improperly; this can hang shutdowns.
@@ -158,8 +165,12 @@ pub(crate) async fn stop(services: Arc<Services>) -> Result {
 		);
 	}
 
+	if let Err(error) = &synced {
+		error!(%error, "Failed to sync the write-ahead log at shutdown.");
+	}
+
 	info!("Shutdown complete.");
-	Ok(())
+	synced
 }
 
 #[cfg(all(feature = "systemd", target_os = "linux"))]
