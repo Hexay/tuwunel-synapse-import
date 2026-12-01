@@ -39,8 +39,11 @@ database. It writes `server_name`, `signing_key_path`, the pepper, ports,
 where unset; Tuwunel's own is 24 MiB), TURN, URL previews (Synapse previewed
 any domain, Tuwunel needs an allowlist, so it writes `*`), `email` as `smtp`,
 registration and guest access, presence, OIDC providers and LDAP, `rc_login`
-as `rate_limiting.login`, one `synapse-s3-storage-provider` as the
-`synapse_media` storage provider, and `x_forwarded` on every listener as
+as `rate_limiting.login`, `rc_media_create` as `media.rc_create_per_second`
+and `rc_create_burst_count` (whole numbers only: a fractional rate is left at
+Tuwunel's default with a comment), one `synapse-s3-storage-provider` as the
+`synapse_media` storage provider (its `sse_customer_key` as `kms`,
+base64-encoded), and `x_forwarded` on every listener as
 `ip_source = "rightmost_x_forwarded_for"` (with `x_forwarded` on only some,
 `ip_source` stays unset and a comment says why: Tuwunel has one `ip_source`
 for every port, so it would trust the header from clients that reach a port
@@ -55,7 +58,8 @@ setting that maps only in part, or not at all, gets a comment, and every
 refusal and warning below heads the file. The file is written mode 0600, as
 it can hold secrets.
 
-Other `rc_*` limits get a comment: Tuwunel has none. Appservice registrations
+Every other `rc_*` limit gets its own comment saying what Tuwunel has instead
+(mostly no such limit). Appservice registrations
 are imported into the database, so the file doesn't list them; listing them
 again under `[global.appservice]` or `appservice_dir` stops Tuwunel starting.
 
@@ -67,7 +71,7 @@ again under `[global.appservice]` or `appservice_dir` stops Tuwunel starting.
 | `federation.signing_key_path` | Synapse's `signing_key_path`, so other servers keep trusting this one. Make it readable only by Tuwunel's user |
 | `authentication.imported_bcrypt_pepper` | Synapse's `password_config.pepper`, if it had one. With MAS: the secret of MAS's `bcrypt` password scheme, if any |
 | `authentication.imported_argon2_secret` | With MAS only: the secret of MAS's `argon2id` password scheme, if it had one |
-| `[[global.identity_provider]]` | One per single sign-on provider users logged in with (Synapse's `oidc_providers`, or MAS's `upstream_oauth2.providers`), with the same `issuer_url`. Where Synapse's `user_mapping_provider` set `subject_claim` (GitHub's preset uses `id`), set the same `subject_claim` here, or those links are reported and not kept. A `subject_template` or a custom mapping module can't be matched. The redirect (callback) URI changes: Synapse's was `<public_baseurl>/_synapse/client/oidc/callback`, Tuwunel's is `callback_url`, `https://<your matrix host>/_tuwunel/sso/callback/<client_id>`. Add it to the client's allowed redirect URIs at the IdP before the cutover, or sign-in fails at the IdP. MAS users: the IdP had MAS's callback (`/upstream/callback/<provider id>`), so it needs the new URI too |
+| `[[global.identity_provider]]` | One per single sign-on provider users logged in with (Synapse's `oidc_providers`, or MAS's `upstream_oauth2.providers`), with the same `issuer_url`. Where Synapse's `user_mapping_provider` set `subject_claim` (GitHub's preset uses `id`), set the same `subject_claim` here, or those links are reported and not kept. A `subject_template` reading one claim (`{{ user.uid }}`) maps the same way; a longer template or a custom mapping module can't be matched. The redirect (callback) URI changes: Synapse's was `<public_baseurl>/_synapse/client/oidc/callback`, Tuwunel's is `callback_url`, `https://<your matrix host>/_tuwunel/sso/callback/<client_id>`. Add it to the client's allowed redirect URIs at the IdP before the cutover, or sign-in fails at the IdP. MAS users: the IdP had MAS's callback (`/upstream/callback/<provider id>`), so it needs the new URI too |
 | `[global.ldap]` | If Synapse authenticated with `matrix-synapse-ldap3`: its users have no password in Synapse, and log in again through Tuwunel's LDAP, which finds their accounts by localpart |
 | `[global.smtp]` | If users bound email addresses or had email notifications: password reset by email needs it, and without it email pushers are left out and named in the report |
 | `well_known.client` and `oidc_native_auth = true` | With MAS: Tuwunel's own OAuth server takes over MAS's sessions and clients. See [OIDC Authorization](../authentication/oidc-server.md) |
@@ -101,7 +105,7 @@ Tuwunel has no equivalent for these; the import warns and goes on:
 | `retention`, `media_retention` | Tuwunel purges no history or media on a schedule: room retention policies (`m.room.retention`) and account expiry (`account_validity`) are not applied. Its own `rooms.redaction.retention_seconds` is unrelated: it expires the originals of redacted events |
 | `email.enable_notifs` | Notification email is sent only with `[global.smtp]`; imported notifications are never mailed |
 | `enable_media_repo: false` | Synapse's media was served elsewhere; Tuwunel serves its own |
-| Rate limits other than `rc_login`, per-user rate limit overrides | Set Tuwunel's own |
+| Rate limits other than `rc_login` and `rc_media_create`, per-user rate limit overrides | Set Tuwunel's own |
 
 ## Appservices
 

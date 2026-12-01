@@ -81,7 +81,7 @@ secret    = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
 | `base_path` | none | Path prefix inside the bucket. All objects are stored under this prefix. |
 | `endpoint` | none | Override the S3 endpoint URL. Required for self-hosted S3-compatible services such as MinIO or DigitalOcean Spaces. A dual-stack AWS or Cloudflare R2 `url` sets its own endpoint, which overrides this one. |
 | `multipart_threshold` | `100 MiB` | Files at or above this size use the S3 multipart upload API. Accepts SI/IEC unit strings. |
-| `kms` | none | SSE-KMS key ARN for server-side encryption. |
+| `kms` | none | SSE-C (customer-provided) key, base64-encoded 256-bit, sent with every request; needs HTTPS. Despite the name, not an SSE-KMS key ARN. |
 | `use_bucket_key` | none | Enable S3 Bucket Keys for KMS encryption. Should match the bucket setting. |
 | `use_vhost_request` | none | Turn virtual-hosted-style requests on or off. A virtual-hosted AWS `url` (`https://<bucket>.s3.<region>.amazonaws.com`) turns them on regardless. |
 | `use_https` | `true` | Require HTTPS. Set `false` only for local development with HTTP-only test endpoints. |
