@@ -12,6 +12,7 @@
 //! one. A gap closes when none lacks a predecessor or its counts run out; a
 //! fill that stores nothing waits before the next (`Retries`).
 
+mod imported;
 mod region;
 mod retries;
 #[cfg(test)]
@@ -30,6 +31,7 @@ use tuwunel_core::{
 };
 use tuwunel_matrix::pdu::PduCount;
 
+pub use self::imported::ImportGap;
 pub(super) use self::retries::Retries;
 use super::{
 	Backfilled,

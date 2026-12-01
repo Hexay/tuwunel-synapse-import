@@ -23,6 +23,7 @@ use tuwunel_service::Services;
 
 use self::workers::Pending;
 pub(crate) use self::{
+	backfill::plan as plan_gap_fill,
 	events::{convert, soft_failed, timeline},
 	out_of_band::{ENDED, OUT_OF_BAND},
 };

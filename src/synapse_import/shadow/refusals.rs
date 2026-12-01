@@ -73,8 +73,9 @@ async fn newly_erased(source: &Source, watermark: &Watermark) -> Result<Option<S
 	))
 }
 
-/// Backfill older than all of a room's history is prepended (`backfill`);
-/// into a gap in it, tuwunel has no place to put it.
+/// Backfill older than all of a room's history is prepended, and into it goes
+/// into the gaps the shadow reserved (`backfill`); past those, tuwunel has no
+/// place to put it.
 async fn backfilled(
 	services: &Services,
 	source: &Source,
@@ -87,7 +88,7 @@ async fn backfilled(
 	Ok(listed(
 		&rooms,
 		"rooms Synapse backfilled events into the middle of the history of since the shadow \
-		 import",
+		 import, outside any gap it reserved there",
 	))
 }
 

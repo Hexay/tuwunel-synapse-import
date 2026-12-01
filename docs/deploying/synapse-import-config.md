@@ -155,7 +155,7 @@ written.
 | The database holds a shadow import | Run `--import-delta`, not a plain import |
 | `--import-delta` without a shadow | Run `--import-shadow` first, or a plain import |
 | `--import-shadow` on a live SQLite file | Shadow-import a `sqlite3 ... ".backup"` copy |
-| The delta can't bring the shadow up to date (room deleted or purged, user erased, history backfilled into the middle of a room) | Import into a new database: a new shadow, or a plain import |
+| The delta can't bring the shadow up to date (room deleted or purged, user erased, history backfilled into the middle of a room outside a gap the shadow reserved) | Import into a new database: a new shadow, or a plain import |
 
 In a dry run or a shadow import, the live-server refusals (database in use,
 queued federation events, background updates, partial-state rooms) are

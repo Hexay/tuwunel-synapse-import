@@ -1,8 +1,9 @@
 //! Events Synapse backfilled since the shadow import. It numbers them below
 //! every position the shadow read (`Since::backfilled_below`). Those older
 //! than all of a room's history in tuwunel are prepended to it, as tuwunel's
-//! own backfill would (`rooms::backfill`); one inside that history fills a gap
-//! tuwunel has no place for, and refuses the delta (`refusals`).
+//! own backfill would; those inside it go into the mid-history gaps the shadow
+//! reserved (both `rooms::backfill`). A room where one fits no gap with counts
+//! left refuses the delta (`refusals`).
 
 use std::collections::{HashMap, HashSet};
 
@@ -11,14 +12,15 @@ use tuwunel_core::Result;
 use tuwunel_service::Services;
 
 use super::{Watermark, window::held};
-use crate::source::Source;
+use crate::{rooms::plan_gap_fill, source::Source};
 
 #[derive(Default)]
 pub(crate) struct Backfilled {
 	/// Rooms to prepend to; events stored only as outliers count here too.
 	pub(crate) prepended: HashSet<OwnedRoomId>,
 
-	/// Rooms with a backfilled timeline event at or after their oldest one.
+	/// Rooms with a backfilled timeline event at or after their oldest one
+	/// that no reserved gap has room for.
 	pub(crate) refused: Vec<String>,
 }
 
@@ -37,6 +39,7 @@ pub(crate) async fn classify(
 		.await?;
 
 	let mut oldest: HashMap<String, Option<i64>> = HashMap::new();
+	let mut within: HashMap<OwnedRoomId, Vec<(i64, bool)>> = HashMap::new();
 	let mut backfilled = Backfilled::default();
 	for row in &rows {
 		let room: String = row.get(0);
@@ -53,11 +56,26 @@ pub(crate) async fn classify(
 			oldest.insert(room.clone(), oldest_depth(services, &room_id).await);
 		}
 
-		let older = oldest[&room].is_none_or(|oldest| row.get::<_, i64>(3) < oldest);
-		if outlier || older {
+		let depth: i64 = row.get(3);
+		if outlier || oldest[&room].is_none_or(|oldest| depth < oldest) {
 			backfilled.prepended.insert(room_id);
-		} else if !backfilled.refused.contains(&room) {
-			backfilled.refused.push(room);
+		} else {
+			within
+				.entry(room_id)
+				.or_default()
+				.push((depth, true));
+		}
+	}
+
+	for (room_id, mut events) in within {
+		events.sort_unstable_by(|a, b| b.cmp(a));
+		if plan_gap_fill(services, &room_id, &events)
+			.await
+			.is_some()
+		{
+			backfilled.prepended.insert(room_id);
+		} else {
+			backfilled.refused.push(room_id.to_string());
 		}
 	}
 

@@ -92,7 +92,7 @@ impl Window {
 /// still have had in flight, which for a lagging writer of several (Synapse
 /// workers' `stream_writers.events`) can be further back than the slack.
 pub(super) fn events_since(events_max: i64, persisted: Option<i64>) -> i64 {
-	let slack = events_max.saturating_sub(SLACK);
+	let slack = events_max.saturating_sub(crate::failpoint::delta_slack(SLACK));
 	persisted.map_or(slack, |persisted| slack.min(persisted))
 }
 

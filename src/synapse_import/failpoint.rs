@@ -25,3 +25,18 @@ pub(super) async fn reached(name: &str, count: usize) {
 #[cfg(not(debug_assertions))]
 #[inline]
 pub(super) async fn reached(_name: &str, _count: usize) {}
+
+/// Debug builds only: `SYNAPSE_IMPORT_DELTA_SLACK=<n>` stands in for a
+/// delta window's slack (`shadow/window.rs`), so fixtures/synapse's
+/// import-workers.sh can lag an events writer past it without 10,000 events.
+#[cfg(debug_assertions)]
+pub(super) fn delta_slack(slack: i64) -> i64 {
+	std::env::var("SYNAPSE_IMPORT_DELTA_SLACK")
+		.ok()
+		.and_then(|slack| slack.parse().ok())
+		.unwrap_or(slack)
+}
+
+#[cfg(not(debug_assertions))]
+#[inline]
+pub(super) fn delta_slack(slack: i64) -> i64 { slack }
