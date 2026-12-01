@@ -8,11 +8,6 @@ use super::{Out, network::flow, strings};
 const LOGIN: &[(&str, &str)] =
 	&[("address", "address"), ("account", "account"), ("failed_attempts", "failed")];
 
-/// Synapse's `rc_media_create` and tuwunel's per-user media create limit,
-/// both keyed by the requesting user.
-const MEDIA_CREATE: &[(&str, &str)] =
-	&[("per_second", "rc_create_per_second"), ("burst_count", "rc_create_burst_count")];
-
 /// Synapse's other limiters and what tuwunel has instead.
 const UNMAPPED: &[(&str, &str)] = &[
 	("rc_message", "no limit on sending events"),
@@ -63,37 +58,72 @@ fn login_limits(out: &mut Out<'_>) {
 			out.set(&section, "per_second", rate);
 		}
 
-		if let Some(burst) = bucket.get("burst_count").and_then(Value::as_i64) {
+		if let Some(burst) = bucket.get("burst_count").and_then(burst_count) {
 			out.set(&section, "burst_count", burst);
+		}
+
+		if *synapse == "failed_attempts" {
+			out.note(
+				&section,
+				"Synapse counts failed_attempts per account; tuwunel per account and client \
+				 address (an IPv6 /64), so a guesser with N addresses gets N times burst_count",
+			);
 		}
 	}
 }
 
-/// tuwunel's two settings are whole numbers; a fractional Synapse rate stays
-/// at tuwunel's default rather than being rounded either way.
+/// Synapse reads a burst count as `int(...)`, which truncates.
+#[expect(clippy::cast_possible_truncation)]
+fn burst_count(value: &Value) -> Option<i64> {
+	value
+		.as_i64()
+		.or_else(|| value.as_f64().map(|burst| burst.trunc() as i64))
+}
+
+/// tuwunel's two settings are whole numbers, and a 0 turns its limit off where
+/// Synapse's refuses every create; `max_pending_uploads = 0` refuses them
+/// instead. A fractional rate rounds up, the nearest that still limits.
 fn media_limits(out: &mut Out<'_>) {
 	let Some(limit) = out.take("rc_media_create") else {
 		return;
 	};
 
-	for (synapse, ours) in MEDIA_CREATE {
-		let Some(value) = limit.get(*synapse) else {
-			continue;
-		};
+	let per_second = limit.get("per_second").and_then(Value::as_f64);
+	let burst = limit.get("burst_count").and_then(burst_count);
+	if per_second.is_some_and(|rate| rate <= 0.0) || burst.is_some_and(|burst| burst <= 0) {
+		out.set("global.media", "max_pending_uploads", 0_i64);
+		out.note(
+			"global.media",
+			format!(
+				"rc_media_create {}: Synapse refuses every /create at a 0; tuwunel's 0 turns \
+				 the limit off, so max_pending_uploads = 0 refuses them instead",
+				flow(limit)
+			),
+		);
+		return;
+	}
 
-		match value.as_u64().and_then(|n| u32::try_from(n).ok()) {
-			| Some(n) => out.set("global.media", ours, i64::from(n)),
-			| None => out.note(
+	if let Some(rate) = per_second {
+		let whole = whole_rate(rate);
+		out.set("global.media", "rc_create_per_second", whole);
+		if rate.fract() > 0.0 {
+			out.note(
 				"global.media",
 				format!(
-					"rc_media_create.{synapse} {} not translated: {ours} takes a whole number; \
-					 rounding up loosens the limit, rounding down tightens it",
-					flow(value)
+					"rc_media_create.per_second {rate} rounded up to {whole}: tuwunel takes a \
+					 whole number"
 				),
-			),
+			);
 		}
 	}
+
+	if let Some(burst) = burst {
+		out.set("global.media", "rc_create_burst_count", burst.min(i64::from(u32::MAX)));
+	}
 }
+
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn whole_rate(rate: f64) -> i64 { i64::from(rate.ceil().min(f64::from(u32::MAX)) as u32) }
 
 fn other_limits(out: &mut Out<'_>) {
 	for (key, instead) in UNMAPPED {

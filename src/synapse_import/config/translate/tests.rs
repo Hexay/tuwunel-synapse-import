@@ -4,6 +4,7 @@ use toml::{Table, Value};
 use super::translate;
 
 mod limits;
+mod sso;
 
 fn translated(yaml: &str) -> (String, Table) {
 	let keys: Mapping = serde_yaml::from_str(yaml).expect("a yaml map");

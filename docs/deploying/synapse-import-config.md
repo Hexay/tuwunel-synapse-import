@@ -39,9 +39,12 @@ database. It writes `server_name`, `signing_key_path`, the pepper, ports,
 where unset; Tuwunel's own is 24 MiB), TURN, URL previews (Synapse previewed
 any domain, Tuwunel needs an allowlist, so it writes `*`), `email` as `smtp`,
 registration and guest access, presence, OIDC providers and LDAP, `rc_login`
-as `rate_limiting.login`, `rc_media_create` as `media.rc_create_per_second`
-and `rc_create_burst_count` (whole numbers only: a fractional rate is left at
-Tuwunel's default with a comment), one `synapse-s3-storage-provider` as the
+as `rate_limiting.login` (a comment notes that Tuwunel counts failed attempts
+per account and client address, Synapse per account), `rc_media_create` as
+`media.rc_create_per_second` and `rc_create_burst_count` (whole numbers: a
+fractional rate rounds up, with a comment; a 0, which in Synapse refuses every
+`/create` and in Tuwunel turns the limit off, becomes `max_pending_uploads =
+0`), one `synapse-s3-storage-provider` as the
 `synapse_media` storage provider (its `sse_customer_key` as `kms`,
 base64-encoded), and `x_forwarded` on every listener as
 `ip_source = "rightmost_x_forwarded_for"` (with `x_forwarded` on only some,
@@ -53,7 +56,10 @@ accounts the import linked still log in, so restrict the client at the IdP.
 A `user_mapping_provider` whose
 templates each read one claim (`{{ user.preferred_username }}`, optionally
 `| lower` for the localpart) becomes `subject_claim` and `userid_claims`; any
-other template, or a custom mapping module, is refused in a comment. Each
+other template, or a custom mapping module, is refused in a comment. A second
+provider with the same `issuer` is refused in a comment and left out: Tuwunel
+keys an identity by issuer and subject alone, so the two would share one set
+of identities, where Synapse kept them apart by `idp_id`. Each
 setting that maps only in part, or not at all, gets a comment, and every
 refusal and warning below heads the file. The file is written mode 0600, as
 it can hold secrets.

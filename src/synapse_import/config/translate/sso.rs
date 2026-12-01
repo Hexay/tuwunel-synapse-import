@@ -2,6 +2,8 @@
 //! Synapse's Jinja user mapping maps onto tuwunel's claims. The import matches
 //! a user's Synapse SSO link to the entry with the same issuer.
 
+use std::collections::HashMap;
+
 use serde_yaml::Value;
 
 use super::{Out, network::flow, string};
@@ -30,11 +32,27 @@ fn providers(out: &mut Out<'_>) {
 		.flatten()
 		.filter(|p| p.get("enabled").and_then(Value::as_bool) != Some(false));
 
+	let mut issuers: HashMap<String, String> = HashMap::new();
 	for provider in legacy.into_iter().chain(listed) {
 		let field = |key: &str| provider.get(key).and_then(string);
 		let Some(issuer) = field("issuer") else {
 			continue;
 		};
+
+		let id = field("idp_id").unwrap_or_else(|| "oidc".to_owned());
+		if let Some(first) = issuers.get(&issuer) {
+			out.note(
+				"global",
+				format!(
+					"REFUSED OIDC provider {id}: its issuer {issuer} is also {first}'s. tuwunel \
+					 keys an identity by issuer and subject alone, so two entries with one \
+					 issuer share their users' identities, and one whose subject claim a user \
+					 can set lets them sign in as another's. Keep one provider per issuer"
+				),
+			);
+			continue;
+		}
+		issuers.insert(issuer.clone(), id);
 
 		let brand = field("idp_brand")
 			.or_else(|| field("idp_id"))
