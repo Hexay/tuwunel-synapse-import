@@ -75,7 +75,9 @@ pub(super) async fn prepend(
 	}
 
 	match oldest {
-		| Some(depth) => fill_gaps(services, source, room_id, since, depth, states, report).await,
+		// Boxed: inline, the import's future nests past the compiler's query depth limit.
+		| Some(depth) =>
+			Box::pin(fill_gaps(services, source, room_id, since, depth, states, report)).await,
 		| None => Ok(()),
 	}
 }
