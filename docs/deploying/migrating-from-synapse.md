@@ -15,7 +15,8 @@ This page is the runbook. The details live beside it:
 | Page | For |
 |---|---|
 | [Configuration](synapse-import-config.md) | Translating `homeserver.yaml`, settings that don't carry over, every refusal and warning and what to do |
-| [Planning the cutover](synapse-import-planning.md) | Measured import times, media and S3, SQLite, Docker and matrix-docker-ansible-deploy |
+| [Planning the cutover](synapse-import-planning.md) | Measured import times, media and S3, SQLite, Synapse workers |
+| [Docker and matrix-docker-ansible-deploy](synapse-import-docker.md) | An image with the import, the one-shot container, an MDAD host |
 | [After the import](synapse-import-results.md) | Verification, what stays behind, differences clients may notice |
 | [Rolling back to Synapse](rolling-back-to-synapse.md) | Going back after Tuwunel has served |
 
@@ -28,7 +29,7 @@ This page is the runbook. The details live beside it:
   [Configuration](synapse-import-config.md#postgresql-tls).
 - A Tuwunel built with the `synapse_import` feature, which the published
   images leave out: `cargo build --release --features synapse_import`, or a
-  custom image (see [Docker](synapse-import-planning.md#docker)). Only the
+  custom image (see [Docker](synapse-import-docker.md#docker)). Only the
   import needs the feature. Serve afterwards with any build of the same
   version.
 - Access to Synapse's database files or server. On a hosted Synapse without

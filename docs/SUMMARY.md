@@ -33,6 +33,7 @@
   - [Migrating from Synapse](deploying/migrating-from-synapse.md)
     - [Configuration](deploying/synapse-import-config.md)
     - [Planning the cutover](deploying/synapse-import-planning.md)
+    - [Docker and MDAD](deploying/synapse-import-docker.md)
     - [After the import](deploying/synapse-import-results.md)
   - [Rolling back to Synapse](deploying/rolling-back-to-synapse.md)
 
