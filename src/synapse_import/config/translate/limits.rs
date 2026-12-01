@@ -1,6 +1,7 @@
 //! Rate limits, and the appservice registrations the import carries itself.
 
 use serde_yaml::Value;
+use tuwunel_core::utils::math::usize_from_f64;
 
 use super::{Out, network::flow, strings};
 
@@ -73,11 +74,10 @@ fn login_limits(out: &mut Out<'_>) {
 }
 
 /// Synapse reads a burst count as `int(...)`, which truncates.
-#[expect(clippy::cast_possible_truncation)]
 fn burst_count(value: &Value) -> Option<i64> {
 	value
 		.as_i64()
-		.or_else(|| value.as_f64().map(|burst| burst.trunc() as i64))
+		.or_else(|| value.as_f64().map(|burst| whole(burst.max(0.0))))
 }
 
 /// tuwunel's two settings are whole numbers, and a 0 turns its limit off where
@@ -122,8 +122,15 @@ fn media_limits(out: &mut Out<'_>) {
 	}
 }
 
-#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn whole_rate(rate: f64) -> i64 { i64::from(rate.ceil().min(f64::from(u32::MAX)) as u32) }
+fn whole_rate(rate: f64) -> i64 { whole(rate.ceil()).min(i64::from(u32::MAX)) }
+
+/// A nonnegative float truncated; past `i64` saturates.
+fn whole(value: f64) -> i64 {
+	usize_from_f64(value)
+		.ok()
+		.and_then(|value| i64::try_from(value).ok())
+		.unwrap_or(i64::MAX)
+}
 
 fn other_limits(out: &mut Out<'_>) {
 	for (key, instead) in UNMAPPED {
