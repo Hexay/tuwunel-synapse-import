@@ -39,7 +39,7 @@ pub(crate) async fn classify(
 		.await?;
 
 	let mut oldest: HashMap<String, Option<i64>> = HashMap::new();
-	let mut within: HashMap<OwnedRoomId, Vec<i64>> = HashMap::new();
+	let mut within: HashMap<OwnedRoomId, Vec<(i64, bool)>> = HashMap::new();
 	let mut backfilled = Backfilled::default();
 	for row in &rows {
 		let room: String = row.get(0);
@@ -60,13 +60,16 @@ pub(crate) async fn classify(
 		if outlier || oldest[&room].is_none_or(|oldest| depth < oldest) {
 			backfilled.prepended.insert(room_id);
 		} else {
-			within.entry(room_id).or_default().push(depth);
+			within
+				.entry(room_id)
+				.or_default()
+				.push((depth, true));
 		}
 	}
 
-	for (room_id, mut depths) in within {
-		depths.sort_unstable_by(|a, b| b.cmp(a));
-		if plan_gap_fill(services, &room_id, &depths)
+	for (room_id, mut events) in within {
+		events.sort_unstable_by(|a, b| b.cmp(a));
+		if plan_gap_fill(services, &room_id, &events)
 			.await
 			.is_some()
 		{

@@ -73,7 +73,9 @@ pub(super) async fn prepend(
 }
 
 /// The events Synapse backfilled into the room's history at or above `depth`
-/// that tuwunel lacks, each into the gap `plan` gives it.
+/// that tuwunel lacks, each into the gap `plan` gives it. An outlier backfill
+/// made a timeline event keeps its position (`events::backfilled_within`):
+/// one that fits no gap is appended, as before.
 async fn fill_gaps(
 	services: &Services,
 	source: &Source,
@@ -84,8 +86,16 @@ async fn fill_gaps(
 	report: &mut Report,
 ) -> Result {
 	let mut pending = Vec::new();
-	let mut within =
-		pin!(events::backfilled_within(source, room_id, since.backfilled_below, depth).await?);
+	let mut within = pin!(
+		events::backfilled_within(
+			source,
+			room_id,
+			since.backfilled_below,
+			since.shadow_max,
+			depth
+		)
+		.await?
+	);
 	while let Some(placement) = within.try_next().await? {
 		if !held(services, placement.event_id.as_str(), false).await {
 			pending.push(placement);
@@ -96,16 +106,23 @@ async fn fill_gaps(
 		return Ok(());
 	}
 
-	let depths: Vec<i64> = pending
+	let events: Vec<(i64, bool)> = pending
 		.iter()
-		.map(|placement| placement.synapse_position.0)
+		.map(|placement| {
+			let (topological, stream) = placement.synapse_position;
+			(topological, stream < since.backfilled_below)
+		})
 		.collect();
 
-	let Some(Plan { mut gaps, into }) = plan(services, room_id, &depths).await else {
+	let Some(Plan { mut gaps, into }) = plan(services, room_id, &events).await else {
 		return Err!("Synapse backfilled history into {room_id} that no gap of it has room for");
 	};
 
 	for (placement, gap) in pending.iter().zip(into) {
+		let Some(gap) = gap else {
+			continue;
+		};
+
 		let Some((pdu, json)) = ready(services, source, placement, states, report).await? else {
 			continue;
 		};
@@ -129,25 +146,34 @@ async fn fill_gaps(
 pub(crate) struct Plan {
 	gaps: Vec<ImportGap>,
 
-	/// Per event, the index of its gap.
-	into: Vec<usize>,
+	/// Per event, the index of its gap; `None` for one left to append.
+	into: Vec<Option<usize>>,
 }
 
-/// The gap each event at `depths` (newest first) goes into: the first that
-/// it lies in with counts left. `None` when an event fits none, which
-/// refuses the delta (`shadow::refusals`).
-pub(crate) async fn plan(services: &Services, room_id: &RoomId, depths: &[i64]) -> Option<Plan> {
+/// The gap each event at its depth (newest first) goes into: the first that
+/// it lies in with counts left. `None` when a required event fits none, which
+/// refuses the delta (`shadow::refusals`); the others are left out.
+pub(crate) async fn plan(
+	services: &Services,
+	room_id: &RoomId,
+	events: &[(i64, bool)],
+) -> Option<Plan> {
 	let gaps = services.timeline.import_gaps(room_id).await;
 	let mut free: Vec<u64> = gaps.iter().map(ImportGap::free).collect();
-	let mut into = Vec::with_capacity(depths.len());
-	for &depth in depths {
-		let depth = u64::try_from(depth).ok()?;
-		let gap = gaps
-			.iter()
-			.zip(&free)
-			.position(|(gap, &free)| free > 0 && gap.fits(depth))?;
+	let mut into = Vec::with_capacity(events.len());
+	for &(depth, required) in events {
+		let gap = u64::try_from(depth).ok().and_then(|depth| {
+			gaps.iter()
+				.zip(&free)
+				.position(|(gap, &free)| free > 0 && gap.fits(depth))
+		});
 
-		free[gap] = free[gap].saturating_sub(1);
+		match gap {
+			| Some(gap) => free[gap] = free[gap].saturating_sub(1),
+			| None if required => return None,
+			| None => {},
+		}
+
 		into.push(gap);
 	}
 
