@@ -8,7 +8,7 @@ use tuwunel_service::Services;
 
 use super::super::{
 	config::SynapseConfig,
-	media::{SYNAPSE_MEDIA, local_content_path, locate},
+	media::{Held, SYNAPSE_MEDIA, local_content_path, locate},
 	source::Source,
 };
 
@@ -20,6 +20,8 @@ pub(super) struct Found {
 	pub(super) total: usize,
 	pub(super) missing: Vec<String>,
 	pub(super) reader: bool,
+	/// Files the provider holds that the store doesn't.
+	pub(super) in_provider: usize,
 }
 
 pub(super) async fn check(
@@ -55,8 +57,11 @@ pub(super) async fn check(
 		};
 
 		found.total = found.total.saturating_add(1);
-		if locate(services, store, &path).await?.is_none() {
-			found.missing.push(media_id.to_owned());
+		match locate(services, store, &path).await? {
+			| None => found.missing.push(media_id.to_owned()),
+			| Some(Held::Provider { .. }) =>
+				found.in_provider = found.in_provider.saturating_add(1),
+			| Some(Held::Local { .. }) => {},
 		}
 	}
 
@@ -73,6 +78,20 @@ pub(super) fn verdict(providers: &str, found: &Found) -> Result<String, String> 
 		.map(String::as_str)
 		.collect::<Vec<_>>()
 		.join(", ");
+
+	// A provider that holds none of the store's missing files is almost surely
+	// misconfigured (bucket, base_path, endpoint, addressing): skipping them all
+	// would import no media from it without a word beyond this check.
+	if missing > 0 && found.reader && found.in_provider == 0 {
+		return Err(format!(
+			"media_storage_providers is set ({providers}) and {missing} of {} local media files \
+			 are not under media_store_path (e.g. {samples}), but the {SYNAPSE_MEDIA} storage \
+			 provider holds none of them: check its bucket, base_path, endpoint and \
+			 use_vhost_request against Synapse's S3 provider. If they are lost, remove \
+			 {SYNAPSE_MEDIA} and pass media_storage_providers: [] in a last config file",
+			found.total
+		));
+	}
 
 	match (missing, found.reader) {
 		| (0, true) => Ok(format!(
@@ -113,7 +132,15 @@ mod tests {
 			total: 5,
 			missing: missing.iter().map(|&id| id.to_owned()).collect(),
 			reader,
+			in_provider: 1,
 		};
+
+		let empty = Found {
+			in_provider: 0,
+			..found(&["a", "b"], true)
+		};
+		let refusal = verdict("s3", &empty).unwrap_err();
+		assert!(refusal.contains("provider holds none of them"), "{refusal}");
 
 		let refusal = verdict("s3", &found(&["a", "b", "c", "d"], false)).unwrap_err();
 		assert!(refusal.contains("4 of 5 local media files are not under"), "{refusal}");
