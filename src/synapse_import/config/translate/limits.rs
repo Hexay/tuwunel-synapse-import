@@ -2,33 +2,48 @@
 
 use serde_yaml::Value;
 
-use super::{Out, strings};
+use super::{Out, network::flow, strings};
 
 /// Synapse's `rc_login` buckets and tuwunel's `[global.rate_limiting.login.*]`.
 const LOGIN: &[(&str, &str)] =
 	&[("address", "address"), ("account", "account"), ("failed_attempts", "failed")];
 
-/// Synapse's other limiters; tuwunel has none of them.
-const UNMAPPED: &[&str] = &[
-	"rc_message",
-	"rc_registration",
-	"rc_registration_token_validity",
-	"rc_joins",
-	"rc_joins_per_room",
-	"rc_invites",
-	"rc_admin_redaction",
-	"rc_room_creation",
-	"rc_3pid_validation",
-	"rc_federation",
-	"rc_media_create",
-	"rc_reports",
-	"rc_presence",
-	"rc_delayed_event_mgmt",
-	"federation_rr_transactions_per_room_per_second",
+/// Synapse's `rc_media_create` and tuwunel's per-user media create limit,
+/// both keyed by the requesting user.
+const MEDIA_CREATE: &[(&str, &str)] =
+	&[("per_second", "rc_create_per_second"), ("burst_count", "rc_create_burst_count")];
+
+/// Synapse's other limiters and what tuwunel has instead.
+const UNMAPPED: &[(&str, &str)] = &[
+	("rc_message", "no limit on sending events"),
+	(
+		"rc_registration",
+		"no limit on registration attempts; registration.token gates sign-up",
+	),
+	("rc_registration_token_validity", "no limit on registration token checks"),
+	("rc_joins", "no limit on joins"),
+	("rc_joins_per_room", "no limit on joins"),
+	("rc_invites", "no limit on invites"),
+	("rc_third_party_invite", "no third-party invites"),
+	("rc_admin_redaction", "no limit on redactions"),
+	("rc_room_creation", "no limit on room creation"),
+	("rc_3pid_validation", "no limit on 3PID validation"),
+	("rc_federation", "no per-origin throttle on inbound federation"),
+	("rc_reports", "no limit on reports"),
+	(
+		"rc_presence",
+		"no limit on presence updates; presence.allow_local turns them off",
+	),
+	("rc_delayed_event_mgmt", "no limit on managing delayed events"),
+	(
+		"federation_rr_transactions_per_room_per_second",
+		"no rate for outgoing receipts; read_receipts.allow_outgoing turns them off",
+	),
 ];
 
 pub(super) fn translate(out: &mut Out<'_>) {
 	login_limits(out);
+	media_limits(out);
 	other_limits(out);
 	appservices(out);
 }
@@ -54,18 +69,40 @@ fn login_limits(out: &mut Out<'_>) {
 	}
 }
 
-fn other_limits(out: &mut Out<'_>) {
-	let unmapped: Vec<&str> = UNMAPPED
-		.iter()
-		.copied()
-		.filter(|key| out.take(key).is_some())
-		.collect();
+/// tuwunel's two settings are whole numbers; a fractional Synapse rate stays
+/// at tuwunel's default rather than being rounded either way.
+fn media_limits(out: &mut Out<'_>) {
+	let Some(limit) = out.take("rc_media_create") else {
+		return;
+	};
 
-	if !unmapped.is_empty() {
-		out.note(
-			"global.rate_limiting",
-			format!("{}: tuwunel has no such limits; only rc_login maps", unmapped.join(", ")),
-		);
+	for (synapse, ours) in MEDIA_CREATE {
+		let Some(value) = limit.get(*synapse) else {
+			continue;
+		};
+
+		match value.as_u64().and_then(|n| u32::try_from(n).ok()) {
+			| Some(n) => out.set("global.media", ours, i64::from(n)),
+			| None => out.note(
+				"global.media",
+				format!(
+					"rc_media_create.{synapse} {} not translated: {ours} takes a whole number; \
+					 rounding up loosens the limit, rounding down tightens it",
+					flow(value)
+				),
+			),
+		}
+	}
+}
+
+fn other_limits(out: &mut Out<'_>) {
+	for (key, instead) in UNMAPPED {
+		if let Some(value) = out.take(key) {
+			out.note(
+				"global.rate_limiting",
+				format!("{key} {} not translated: tuwunel has {instead}", flow(value)),
+			);
+		}
 	}
 }
 
