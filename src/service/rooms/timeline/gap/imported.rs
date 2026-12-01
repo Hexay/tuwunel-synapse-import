@@ -39,7 +39,11 @@ impl ImportGap {
 
 	/// The events the gap's counts still hold.
 	#[must_use]
-	pub fn free(&self) -> u64 { self.next.saturating_sub(self.low).saturating_sub(1) }
+	pub fn free(&self) -> u64 {
+		self.next
+			.saturating_sub(self.low)
+			.saturating_sub(1)
+	}
 }
 
 /// The room's open gaps, the newest first.
@@ -49,21 +53,33 @@ pub async fn import_gaps(&self, room_id: &RoomId) -> Vec<ImportGap> {
 		return Vec::new();
 	};
 
-	let rows: Vec<Gap> = self.gaps_below(shortroomid, u64::MAX).collect().await;
+	let rows: Vec<Gap> = self
+		.gaps_below(shortroomid, u64::MAX)
+		.collect()
+		.await;
 	let mut gaps = Vec::with_capacity(rows.len());
 	for (key, (low, high, top)) in rows {
 		let Some((lowest, above)) = self.lowest_between(room_id, low, top).await else {
 			continue;
 		};
 
-		let below = pin!(self.pdus_rev(None, room_id, Some(PduCount::Normal(low.saturating_add(1)))))
-			.ignore_err()
-			.next()
-			.await
-			.map(|(_, pdu)| u64::from(pdu.depth));
+		let below =
+			pin!(self.pdus_rev(None, room_id, Some(PduCount::Normal(low.saturating_add(1)))))
+				.ignore_err()
+				.next()
+				.await
+				.map(|(_, pdu)| u64::from(pdu.depth));
 
 		let next = free_top(Some(lowest), high);
-		gaps.push(ImportGap { key, low, start: next, next, top, above, below });
+		gaps.push(ImportGap {
+			key,
+			low,
+			start: next,
+			next,
+			top,
+			above,
+			below,
+		});
 	}
 
 	gaps
