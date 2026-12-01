@@ -64,7 +64,7 @@ pub(crate) use self::{
 pub use self::{
 	backfill::Backfilled,
 	build::Collision,
-	gap::GapReservation,
+	gap::{GapReservation, ImportGap},
 	pdus::{PdusIterItem, bias_count},
 	synapse_token::{SynapsePosition, TokenBound},
 };

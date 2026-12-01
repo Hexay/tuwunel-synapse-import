@@ -177,6 +177,23 @@ pub(crate) async fn older_than(
 	placements(source, room_id, rows, "e.topological_ordering DESC, e.stream_ordering DESC").await
 }
 
+/// The room's timeline events Synapse backfilled (numbered below `below`) at
+/// or above `depth`, inside the history tuwunel holds; newest first.
+pub(super) async fn backfilled_within(
+	source: &Source,
+	room_id: &RoomId,
+	below: i64,
+	depth: i64,
+) -> Result<impl Stream<Item = Result<Placement>> + Send + use<>> {
+	let positions = [below, depth];
+	let rows = Rows {
+		condition: "AND e.stream_ordering < $2 AND e.topological_ordering >= $3",
+		positions: &positions,
+	};
+
+	placements(source, room_id, rows, "e.topological_ordering DESC, e.stream_ordering DESC").await
+}
+
 async fn placements(
 	source: &Source,
 	room_id: &RoomId,

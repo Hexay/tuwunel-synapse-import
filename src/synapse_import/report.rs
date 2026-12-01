@@ -28,6 +28,10 @@ pub struct Report {
 	/// their rooms' history.
 	#[serde(default)]
 	pub backfilled: usize,
+	/// Delta only: events Synapse backfilled since the shadow into the middle
+	/// of their rooms' history, placed in the gaps the shadow reserved there.
+	#[serde(default)]
+	pub gap_backfilled: usize,
 	pub old_keys: usize,
 	pub server_keys: usize,
 	pub users: usize,
