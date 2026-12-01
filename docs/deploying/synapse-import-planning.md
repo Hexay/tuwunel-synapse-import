@@ -36,18 +36,21 @@ later `--import-verify-only`. The delta also ran beside a live Synapse with
 MAS, and at 9.1 GB (below).
 
 The current build trims the allocator during big rooms, which halves the
-peak on the 2.6 GB database. Measured with it (a quieter hour, release
-optimisation with line-table debug info, four room workers; event counts
-differ slightly as the test databases were rebuilt):
+peak on the 2.6 GB database. Measured with it (release optimisation with
+line-table debug info, four room workers; the first three rows in a quieter
+hour, the 9.1 GB row on a machine shared with other jobs, so its time is an
+upper bound; event counts differ slightly as the test databases were
+rebuilt):
 
 | Synapse database | Events | Import | Peak memory | `--import-verify-only` |
 |---|---|---|---|---|
 | 1.0 GB | 34,035 to 34,154 | 5 to 8 s | 300 to 350 MiB | |
 | 2.6 GB (as above) | 303,047 to 303,149 | 85 to 102 s | 2.4 to 2.5 GB | |
 | 4.7 GB, one room of 20,000 members and 800,000 messages, 5,000 rooms | 987,047 | 279 to 370 s | 3.1 GB | 39 s, 1.6 GB |
-| 9.1 GB, one room of 20,000 members and 2,000,000 messages, 11,067 rooms | 2,355,166 | 916 s | 3.4 GB | 220 s, 4.9 GB |
+| 9.1 GB, one room of 20,000 members and 2,000,000 messages, 11,067 rooms | 2,355,166 | 916 s | 3,374 MiB | 220 s, 4,958 MiB |
 
-Over all four databases an event cost 0.39 ms (least squares), so time grows
+Over all four databases an event cost 0.39 ms (least squares; the shared
+machine's 9.1 GB point weighs most, so this leans high), so time grows
 about linearly in events. Bytes per event differ between the test databases
 (5.9 KB, then 3.2 KB per added event; 3.9 KB on average at 9.1 GB), so a
 database's size predicts its event count only loosely: count its events
