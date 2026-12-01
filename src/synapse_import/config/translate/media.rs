@@ -1,6 +1,7 @@
 //! Synapse's S3 storage provider as the `synapse_media` storage provider the
 //! import reads offloaded media from (`media/held.rs`).
 
+use ruma::serde::{Base64, base64::Standard};
 use serde_yaml::Value;
 
 use super::{Out, string};
@@ -16,6 +17,14 @@ const KEYS: &[(&str, &str)] = &[
 	("access_key_id", "key"),
 	("secret_access_key", "secret"),
 	("session_token", "token"),
+];
+
+/// Upload and client tuning; the import only reads.
+const UNUSED: &[&str] = &[
+	"storage_class",
+	"threadpool_size",
+	"response_checksum_validation",
+	"request_checksum_calculation",
 ];
 
 pub(super) fn translate(out: &mut Out<'_>) {
@@ -89,4 +98,43 @@ pub(super) fn translate(out: &mut Out<'_>) {
 
 		out.set(SECTION, "base_path", prefix.trim_end_matches('/'));
 	}
+
+	customer_key(out, config);
+	for &key in UNUSED {
+		if let Some(value) = field(key) {
+			out.note(
+				SECTION,
+				format!("{key} {value} has no equivalent; reading doesn't need it"),
+			);
+		}
+	}
+}
+
+/// The provider passes `sse_customer_key` raw to boto3, which encodes it;
+/// tuwunel's `kms` is object_store's SSE-C key, base64-encoded.
+fn customer_key(out: &mut Out<'_>, config: Option<&Value>) {
+	let field = |key: &str| config.and_then(|c| c.get(key)).and_then(string);
+	let Some(key) = field("sse_customer_key") else {
+		return;
+	};
+
+	let algorithm = field("sse_customer_algo").unwrap_or_else(|| "AES256".to_owned());
+	if algorithm != "AES256" || key.len() != 32 {
+		out.note(
+			SECTION,
+			format!(
+				"REFUSED sse_customer_key: tuwunel reads SSE-C objects with an AES256 key of 32 \
+				 bytes, not {algorithm} with {} bytes; the import can't read these objects",
+				key.len()
+			),
+		);
+		return;
+	}
+
+	let mut encoded = Base64::<Standard>::new(key.into_bytes()).encode();
+	while !encoded.len().is_multiple_of(4) {
+		encoded.push('=');
+	}
+
+	out.set(SECTION, "kms", encoded);
 }

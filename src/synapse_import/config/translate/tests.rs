@@ -3,6 +3,8 @@ use toml::{Table, Value};
 
 use super::translate;
 
+mod limits;
+
 fn translated(yaml: &str) -> (String, Table) {
 	let keys: Mapping = serde_yaml::from_str(yaml).expect("a yaml map");
 	let text = translate(&keys, &["a warning".to_owned()]);
@@ -209,17 +211,33 @@ fn synapses_s3_provider_becomes_the_synapse_media_provider() {
 }
 
 #[test]
-fn login_limits_map_and_the_others_are_noted() {
-	let (text, table) = translated(
-		"rc_login:\n  address: {per_second: 0.5, burst_count: 7}\n  failed_attempts: \
-		 {per_second: 2, burst_count: 4}\nrc_message: {per_second: 1}\nrc_joins: {}\n",
-	);
-	let login = &table["global"]["rate_limiting"]["login"];
-	assert_eq!(login["address"]["per_second"].as_float(), Some(0.5));
-	assert_eq!(login["address"]["burst_count"].as_integer(), Some(7));
-	assert_eq!(login["failed"]["per_second"].as_float(), Some(2.0));
-	assert!(login.get("account").is_none());
-	assert!(text.contains("rc_message, rc_joins: tuwunel has no such limits"), "{text}");
+fn s3_customer_keys_become_base64_and_the_rest_is_noted() {
+	let provider = |extra: &str| {
+		format!(
+			"media_storage_providers:\n  - module: s3_storage_provider.S3StorageProviderBackend\n    \
+			 config:\n      bucket: media\n      endpoint_url: https://s3:9000\n{extra}"
+		)
+	};
+	let (text, table) = translated(&provider(
+		"      sse_customer_key: 0123456789abcdef0123456789abcdef\n      storage_class: \
+		 STANDARD_IA\n      threadpool_size: 8\n",
+	));
+	let s3 = &table["global"]["storage_provider"]["synapse_media"]["s3"];
+	assert_eq!(s3["kms"].as_str(), Some("MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="));
+	assert!(s3.get("use_https").is_none(), "{text}");
+	assert!(text.contains("storage_class STANDARD_IA has no equivalent"), "{text}");
+	assert!(text.contains("threadpool_size 8 has no equivalent"), "{text}");
+
+	for extra in [
+		"      sse_customer_key: short\n",
+		"      sse_customer_key: 0123456789abcdef0123456789abcdef\n      sse_customer_algo: \
+		 aws:kms\n",
+	] {
+		let (text, table) = translated(&provider(extra));
+		let s3 = &table["global"]["storage_provider"]["synapse_media"]["s3"];
+		assert!(s3.get("kms").is_none(), "{text}");
+		assert!(text.contains("# REFUSED sse_customer_key"), "{text}");
+	}
 }
 
 #[test]

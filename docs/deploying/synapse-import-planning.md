@@ -117,7 +117,17 @@ It keeps Synapse's layout (`local_content/ab/cd/â€¦`, `remote_content/<server>/â
 so it reads the bucket as Synapse's provider wrote it. It isn't listed in
 `media_storage_providers`, so Tuwunel stores nothing in it; remove it after
 the import. Media neither in the store nor in the bucket is skipped and
-counted in the preflight warning.
+counted in the preflight warning. If the bucket holds none of the files
+missing from the store, preflight refuses instead: that is a wrong bucket,
+`base_path`, endpoint or addressing style, not lost media.
+
+Synapse's provider passes `sse_customer_key` (SSE-C) to boto3 as is; the
+translation writes it base64-encoded as `kms`, which Tuwunel sends as the
+SSE-C key (despite the name, not an SSE-KMS key id). SSE-C needs HTTPS. The
+provider has no addressing option, so boto3 chose; if the store needs
+virtual-hosted requests, put the bucket in `endpoint`'s host name and set
+`use_vhost_request = true`. `storage_class`, `threadpool_size` and the checksum
+settings only matter for uploads and get a comment.
 
 Without S3 access from the importing host, copy the media back first, for
 example:
@@ -131,10 +141,12 @@ Synapse moved to S3 meanwhile are there. A file that is in neither place still
 refuses without `synapse_media`; once you know it is lost, pass one more config
 file, last, with `media_storage_providers: []`, and it is skipped.
 
-The fixture tests both on an S3 server (rclone's `serve s3`) holding the
-media store's tree, with the local copies deleted: the import refuses, then
-imports every file through `synapse_media`, and again after an `aws s3 sync`
-copy-back. Verify finds Synapse's files the same way: it compares its sample
+The fixture tests both on MinIO holding the media store's tree, with the
+local copies deleted: the import refuses, then imports every file through
+`synapse_media`, with virtual-hosted requests, from a TLS MinIO whose objects
+are stored with SSE-C, and again after an `aws s3 sync` copy-back. AWS itself
+(its endpoints, SSE-KMS, bucket keys, IAM policies without `s3:ListBucket`)
+is untested. Verify finds Synapse's files the same way: it compares its sample
 byte for byte wherever each file sits, and reports an upload the import
 missed while Synapse still holds it in either place. synapse-s3-storage-provider itself isn't run there; its layout
 (the key is the path below the media store, after the prefix) is taken from
