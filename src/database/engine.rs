@@ -188,9 +188,10 @@ impl Engine {
 	#[inline]
 	pub(crate) fn cork(&self) { self.corks.fetch_add(1, Ordering::Relaxed); }
 
-	/// Decrement the cork count; the per-write flush resumes at zero.
+	/// Decrement the cork count; the per-write flush resumes at zero. Returns
+	/// whether this released the last cork.
 	#[inline]
-	pub(crate) fn uncork(&self) { self.corks.fetch_sub(1, Ordering::Relaxed); }
+	pub(crate) fn uncork(&self) -> bool { self.corks.fetch_sub(1, Ordering::Relaxed) == 1 }
 
 	/// Whether any cork is currently held.
 	///
