@@ -71,7 +71,10 @@ where
 	}
 }
 
-#[expect(clippy::mem_forget, reason = "the cork must outlive the server's shutdown")]
+#[expect(
+	clippy::mem_forget,
+	reason = "the cork must outlive the server's shutdown"
+)]
 async fn write_held(services: &Services, _: &str) -> Result {
 	forget(services.db.cork());
 	services.db["global"].insert(KEY, VALUE);
@@ -79,7 +82,10 @@ async fn write_held(services: &Services, _: &str) -> Result {
 	Ok(())
 }
 
-#[expect(clippy::exit, reason = "the process must end without a shutdown")]
+#[expect(
+	clippy::exit,
+	reason = "the process must end without a shutdown"
+)]
 async fn write_then_exit(services: &Services, _: &str) -> Result {
 	let cork = services.db.cork();
 	services.db["global"].insert(KEY, VALUE);
