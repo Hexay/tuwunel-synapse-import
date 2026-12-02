@@ -117,6 +117,6 @@ fn to_device_edu_drops_tracing_context() {
 			.get("org.matrix.opentracing_context")
 			.is_none()
 	);
-	assert!(to_device_edu("[]").is_err());
-	assert!(to_device_edu(r#"{"sender": "@a:hs"}"#).is_err());
+	to_device_edu("[]").unwrap_err();
+	to_device_edu(r#"{"sender": "@a:hs"}"#).unwrap_err();
 }
