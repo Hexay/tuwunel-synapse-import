@@ -25,7 +25,11 @@ pub struct HandoverTxn {
 /// Records `txns`, already queued for `dest`, in place of what was recorded
 /// for it: the first is made active, the rest wait their turn in order.
 #[implement(Service)]
-pub(super) async fn record_handover_txns(&self, dest: &Destination, txns: &[HandoverTxn]) -> Result {
+pub(super) async fn record_handover_txns(
+	&self,
+	dest: &Destination,
+	txns: &[HandoverTxn],
+) -> Result {
 	let Destination::Appservice(appservice) = dest else {
 		return Ok(());
 	};
@@ -63,7 +67,10 @@ pub(super) async fn record_handover_txns(&self, dest: &Destination, txns: &[Hand
 /// Claims the next recorded transaction of `dest` that is still queued,
 /// making it active; `None` once none is left.
 #[implement(Service)]
-pub(super) async fn claim_handover_txn(&self, dest: &Destination) -> Result<Option<Vec<QueueItem>>> {
+pub(super) async fn claim_handover_txn(
+	&self,
+	dest: &Destination,
+) -> Result<Option<Vec<QueueItem>>> {
 	let Destination::Appservice(appservice) = dest else {
 		return Ok(None);
 	};

@@ -6,9 +6,7 @@ use super::super::{
 	fixture::fixture,
 };
 use crate::{
-	sending::{
-		Destination, HandoverTxn, SendingEvent, Service, sender::dispatch::txn_hash,
-	},
+	sending::{Destination, HandoverTxn, SendingEvent, Service, sender::dispatch::txn_hash},
 	test_utils::pdu_id,
 };
 
@@ -37,12 +35,21 @@ async fn deliver(sending: &Service, dest: &Destination) {
 		.collect()
 		.await;
 
-	let completion = Completion { result: Ok(dest.clone()), keys, split: None };
+	let completion = Completion {
+		result: Ok(dest.clone()),
+		keys,
+		split: None,
+	};
 	let mut statuses: TransactionStatuses =
 		[(dest.clone(), TransactionStatus::Running { tries: 0 })].into();
 
 	sending
-		.handle_response(completion, &mut SendingFutures::new(), &mut statuses, &mut WakeQueue::new())
+		.handle_response(
+			completion,
+			&mut SendingFutures::new(),
+			&mut statuses,
+			&mut WakeQueue::new(),
+		)
 		.await;
 }
 
@@ -56,8 +63,14 @@ async fn handed_over_transactions_go_out_whole_under_their_ids_then_the_rest() -
 	let id = "handover";
 	let dest = Destination::Appservice(id.into());
 	let txns = [
-		HandoverTxn { txn_id: "57".into(), pdu_ids: vec![pdu_id(5), pdu_id(2)] },
-		HandoverTxn { txn_id: "58".into(), pdu_ids: vec![pdu_id(3)] },
+		HandoverTxn {
+			txn_id: "57".into(),
+			pdu_ids: vec![pdu_id(5), pdu_id(2)],
+		},
+		HandoverTxn {
+			txn_id: "58".into(),
+			pdu_ids: vec![pdu_id(3)],
+		},
 	];
 
 	sending
@@ -66,19 +79,46 @@ async fn handed_over_transactions_go_out_whole_under_their_ids_then_the_rest() -
 
 	let first = active(sending, &dest).await;
 	assert_eq!(first, pdus(&[2, 5]));
-	assert_eq!(sending.handover_txn_id(id, &txn_hash(&first)).await.as_deref(), Some("57"));
-	assert_eq!(sending.handover_txn_id(id, &txn_hash(&pdus(&[2]))).await, None);
-	assert_eq!(sending.handover_txn_id("other", &txn_hash(&first)).await, None);
+	assert_eq!(
+		sending
+			.handover_txn_id(id, &txn_hash(&first))
+			.await
+			.as_deref(),
+		Some("57")
+	);
+	assert_eq!(
+		sending
+			.handover_txn_id(id, &txn_hash(&pdus(&[2])))
+			.await,
+		None
+	);
+	assert_eq!(
+		sending
+			.handover_txn_id("other", &txn_hash(&first))
+			.await,
+		None
+	);
 
 	deliver(sending, &dest).await;
 	let second = active(sending, &dest).await;
 	assert_eq!(second, pdus(&[3]));
-	assert_eq!(sending.handover_txn_id(id, &txn_hash(&second)).await.as_deref(), Some("58"));
+	assert_eq!(
+		sending
+			.handover_txn_id(id, &txn_hash(&second))
+			.await
+			.as_deref(),
+		Some("58")
+	);
 
 	deliver(sending, &dest).await;
 	let rest = active(sending, &dest).await;
 	assert_eq!(rest, pdus(&[1, 9]));
-	assert_eq!(sending.handover_txn_id(id, &txn_hash(&rest)).await, None);
+	assert_eq!(
+		sending
+			.handover_txn_id(id, &txn_hash(&rest))
+			.await,
+		None
+	);
 
 	// A delta's hand-over replaces the records an earlier run left.
 	sending
@@ -86,7 +126,12 @@ async fn handed_over_transactions_go_out_whole_under_their_ids_then_the_rest() -
 		.await?;
 
 	assert_eq!(active(sending, &dest).await, pdus(&[4]));
-	assert_eq!(sending.handover_txn_id(id, &txn_hash(&second)).await, None);
+	assert_eq!(
+		sending
+			.handover_txn_id(id, &txn_hash(&second))
+			.await,
+		None
+	);
 	deliver(sending, &dest).await;
 	assert!(active(sending, &dest).await.is_empty());
 
@@ -103,9 +148,18 @@ async fn a_handed_over_transaction_gone_from_the_queue_is_passed_over() -> Resul
 	let id = "handover-gone";
 	let dest = Destination::Appservice(id.into());
 	let txns = [
-		HandoverTxn { txn_id: "1".into(), pdu_ids: vec![pdu_id(1)] },
-		HandoverTxn { txn_id: "2".into(), pdu_ids: vec![pdu_id(2)] },
-		HandoverTxn { txn_id: "3".into(), pdu_ids: vec![pdu_id(3)] },
+		HandoverTxn {
+			txn_id: "1".into(),
+			pdu_ids: vec![pdu_id(1)],
+		},
+		HandoverTxn {
+			txn_id: "2".into(),
+			pdu_ids: vec![pdu_id(2)],
+		},
+		HandoverTxn {
+			txn_id: "3".into(),
+			pdu_ids: vec![pdu_id(3)],
+		},
 	];
 
 	sending

@@ -129,7 +129,11 @@ pub(super) async fn stream_position(source: &Source) -> Result<Option<i64>> {
 }
 
 /// The timeline events past `position`, in Synapse's order.
-async fn unprocessed(services: &Services, source: &Source, position: i64) -> Result<Vec<PduEvent>> {
+async fn unprocessed(
+	services: &Services,
+	source: &Source,
+	position: i64,
+) -> Result<Vec<PduEvent>> {
 	let rows = source
 		.rows(
 			"SELECT event_id FROM events WHERE stream_ordering > $1 AND NOT outlier ORDER BY \
@@ -164,7 +168,11 @@ async fn backlog(
 	tail: Vec<OwnedEventId>,
 	report: &mut Report,
 ) -> (Vec<HandoverTxn>, Vec<RawPduId>) {
-	let mut lookup = Lookup { services, seen: HashSet::new(), missing: 0 };
+	let mut lookup = Lookup {
+		services,
+		seen: HashSet::new(),
+		missing: 0,
+	};
 	let mut whole = Vec::new();
 	let mut rest = Vec::new();
 	for (txn_id, event_ids) in txns {
