@@ -28,7 +28,7 @@ pub(super) use self::{
 	window::{Since, Window, delta_rooms, held},
 };
 use super::{
-	INDEXED_MARKER, Import, Report, STARTED_MARKER, marker_present,
+	INDEXED_MARKER, Import, Report, STARTED_MARKER, marker_present, old_keys,
 	source::{Dialect, Source},
 	stamp,
 };
@@ -248,14 +248,16 @@ pub(super) async fn tagged_rooms(source: &Source) -> Result<BTreeSet<(String, St
 }
 
 /// Every `synapse_import_<phase>` marker; rooms, the shadow's own, the media
-/// pre-sync's and the notification index's are kept.
+/// pre-sync's, the notification index's and the old keys' scan are kept: a
+/// delta rerun after an interrupted one reuses the scan, not every event again.
 async fn clear_phase_markers(services: &Services) {
-	const KEEP: [&str; 5] = [
+	const KEEP: [&str; 6] = [
 		"synapse_import_room:",
 		"synapse_import_shadow",
 		"synapse_import_delta",
 		"synapse_import_media_presync",
 		INDEXED_MARKER,
+		old_keys::KEPT,
 	];
 
 	let global = &services.db["global"];

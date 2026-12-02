@@ -18,7 +18,7 @@ use super::{
 	source::{Param, Source},
 };
 
-const KEPT: &str = "synapse_import_old_key_scan";
+pub(super) const KEPT: &str = "synapse_import_old_key_scan";
 
 /// One key's events signed after the `expired_ts` it was scanned with.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
