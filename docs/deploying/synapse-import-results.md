@@ -94,9 +94,8 @@ hadn't sent yet (MatrixRTC leave events, mostly) keep their IDs and due times:
 one already overdue is sent when Tuwunel starts. So is what Synapse hadn't
 finished sending: each bridge gets the events it hadn't confirmed, once and
 in order within each room (`appservice_backlog`), and other servers get the
-to-device messages queued for them (`to_device_outbound`) and are told to
-resync your users' devices, new ones included. Devices keep the time and
-address Synapse last saw them at. A session caught mid-refresh (Synapse
+to-device messages queued for them (`to_device_outbound`). Devices keep the
+time and address Synapse last saw them at. A session caught mid-refresh (Synapse
 issued new tokens the client never used) keeps both generations, as Synapse
 did: the replaced refresh token still refreshes until the client uses an
 access token of the new generation, and is refused after that.
@@ -147,6 +146,9 @@ The report lists each of these it finds:
   verification of remote users carries over.
 - The latest events Synapse hadn't sent other servers: they catch up from
   the next event they receive.
+- Device list updates Synapse hadn't sent other servers, counted. The import
+  marks every room member's devices as changed, so other servers are told to
+  fetch your users' device lists again when Tuwunel first starts.
 - Admin tasks Synapse hadn't finished, such as room deletions and history
   purges: run them again in Tuwunel's admin room.
 - Thread subscriptions (MSC4306), sticky events (MSC4354; imported, and still
