@@ -22,7 +22,7 @@ use tuwunel_service::{Services, rooms::timeline::RawPduId};
 
 use super::{
 	super::{
-		Report,
+		Report, failpoint,
 		shadow::{Since, held, pinned_oldest_depth},
 		source::Source,
 	},
@@ -70,6 +70,7 @@ pub(super) async fn prepend(
 			.prepend_imported_pdu(&pdu, &json)
 			.await?;
 
+		failpoint::reached("delta_prepend", report.backfilled.saturating_add(1)).await;
 		record(services, &placement, &pdu_id);
 		Report::count(&mut report.backfilled);
 	}
@@ -151,6 +152,8 @@ async fn fill_gaps(
 			.insert_imported_in_gap(&mut gaps[gap], &pdu, &json)
 			.await?;
 
+		// Before the gap's row moves and the position is recorded: a rerun must repair both.
+		failpoint::reached("delta_gap_fill", report.gap_backfilled.saturating_add(1)).await;
 		record(services, placement, &pdu_id);
 		Report::count(&mut report.gap_backfilled);
 	}
