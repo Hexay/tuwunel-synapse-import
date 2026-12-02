@@ -92,8 +92,12 @@ client syncs again), and Synapse's cache of other servers' media is carried
 over, so media from servers that are gone still loads. Delayed events Synapse
 hadn't sent yet (MatrixRTC leave events, mostly) keep their IDs and due times:
 one already overdue is sent when Tuwunel starts. So is what Synapse hadn't
-finished sending: each bridge gets the events it hadn't confirmed, once and
-in order within each room (`appservice_backlog`), and other servers get the
+finished sending: each bridge registered from Synapse's files gets the events
+it hadn't confirmed, once and in order within each room
+(`appservice_backlog`), a transaction Synapse had sent but not had confirmed
+resent whole under Synapse's transaction ID, as Synapse would have retried
+it. A bridge in Tuwunel's own config gets none of it, even under the same
+ID. Other servers get the
 to-device messages queued for them (`to_device_outbound`). Devices keep the
 time and address Synapse last saw them at. A session caught mid-refresh (Synapse
 issued new tokens the client never used) keeps both generations, as Synapse
