@@ -1,14 +1,74 @@
 //! Taking over another server's federation state (`--import-synapse`): its
 //! peers already hold the EDUs it sent, and peers that backed off from it
-//! while it was down must be told it's back.
+//! while it was down must be told it's back. What it hadn't finished sending
+//! is queued for the first start. Until then only the import writes these
+//! queues, so each hand-over replaces what an earlier run queued.
+
+use std::iter::once;
 
 use futures::TryStreamExt;
 use ruma::{OwnedServerName, ServerName};
 use tuwunel_core::{Result, implement, utils::string_from_bytes};
 
-use super::Service;
+use super::{Destination, EduBuf, SendingEvent, Service};
+use crate::rooms::timeline::RawPduId;
 
 const STARTUP_WAKE: &[u8] = b"sending_startup_wake\xFF";
+
+/// Queues `pdu_ids` for `appservice` in place of what it had queued. The
+/// first is made active, so the next start sends it; each delivery then
+/// drains the rest in queue order (by room, then by event).
+#[implement(Service)]
+pub async fn hand_over_appservice(&self, appservice: &str, pdu_ids: &[RawPduId]) -> Result {
+	let dest = Destination::Appservice(appservice.to_owned());
+	self.db.delete_all_requests_for(&dest).await?;
+
+	let events: Vec<_> = pdu_ids
+		.iter()
+		.copied()
+		.map(SendingEvent::Pdu)
+		.collect();
+	let keys = self
+		.db
+		.queue_requests(events.iter().map(|event| (event, &dest)));
+
+	if let Some(first) = keys
+		.into_iter()
+		.zip(events)
+		.min_by(|a, b| a.0.cmp(&b.0))
+	{
+		self.db.mark_as_active(once(&first));
+	}
+
+	Ok(())
+}
+
+/// Queues each server's EDUs in place of every federation queue; the wakes
+/// [`Service::wake_at_next_start`] marks send them.
+#[implement(Service)]
+pub async fn hand_over_edus<I>(&self, edus: I) -> Result
+where
+	I: IntoIterator<Item = (OwnedServerName, Vec<EduBuf>)> + Send,
+{
+	let queued: Vec<Destination> = self
+		.db
+		.queued_federation_destinations(|_| true)
+		.try_collect()
+		.await?;
+
+	for dest in &queued {
+		self.db.delete_all_requests_for(dest).await?;
+	}
+
+	for (server, edus) in edus {
+		let dest = Destination::Federation(server);
+		let events: Vec<_> = edus.into_iter().map(SendingEvent::Edu).collect();
+		self.db
+			.queue_requests(events.iter().map(|event| (event, &dest)));
+	}
+
+	Ok(())
+}
 
 /// Starts `server`'s EDU window after `count`: receipts and presence written up
 /// to it aren't sent to it.

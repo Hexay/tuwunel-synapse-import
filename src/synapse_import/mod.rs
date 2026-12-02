@@ -26,11 +26,12 @@
 //! 17. presence: last presence and status messages
 //! 18. device_lists: every room's members marked as having changed devices;
 //!     peers handed over (see `device_lists.rs`)
-//! 19. push_rules
-//! 20. admin: blocked rooms, registration tokens
-//! 21. delayed_events: pending ones, under their own `delay_id`
-//! 22. leftovers: counts what tuwunel has no place for
-//! 23. pushers: last, so nothing imported earlier triggers a push
+//! 19. outbox: what Synapse hadn't sent appservices and other servers' devices
+//! 20. push_rules
+//! 21. admin: blocked rooms, registration tokens
+//! 22. delayed_events: pending ones, under their own `delay_id`
+//! 23. leftovers: counts what tuwunel has no place for
+//! 24. pushers: last, so nothing imported earlier triggers a push
 //!
 //! The import is resumable at phase granularity: each phase is stamped done in
 //! the `global` column family once it completes. A rerun with
@@ -64,6 +65,7 @@ mod mas;
 mod media;
 mod notifications;
 mod old_keys;
+mod outbox;
 mod preflight;
 mod presence;
 mod presync;
@@ -221,6 +223,7 @@ pub async fn import(services: &Services, import: &Import) -> Result<Report> {
 	phase!(services, "synapse_import_userdata", userdata::import(services, &source, r));
 	phase!(services, "synapse_import_presence", presence::import(services, &source, r));
 	phase!(services, "synapse_import_device_lists", device_lists::import(services));
+	phase!(services, "synapse_import_outbox", outbox::import(services, &source, r));
 	phase!(services, "synapse_import_push_rules", push_rules::import(services, &source, r));
 	phase!(services, "synapse_import_admin", admin::import(services, &config, &source, r));
 	phase!(

@@ -91,7 +91,11 @@ forgotten, status messages are kept (everyone shows offline until their
 client syncs again), and Synapse's cache of other servers' media is carried
 over, so media from servers that are gone still loads. Delayed events Synapse
 hadn't sent yet (MatrixRTC leave events, mostly) keep their IDs and due times:
-one already overdue is sent when Tuwunel starts. Devices keep the time and
+one already overdue is sent when Tuwunel starts. So is what Synapse hadn't
+finished sending: each bridge gets the events it hadn't confirmed, once and
+in order within each room (`appservice_backlog`), and other servers get the
+to-device messages queued for them (`to_device_outbound`) and are told to
+resync your users' devices, new ones included. Devices keep the time and
 address Synapse last saw them at. A session caught mid-refresh (Synapse
 issued new tokens the client never used) keeps both generations, as Synapse
 did: the replaced refresh token still refreshes until the client uses an
@@ -132,8 +136,7 @@ The report lists each of these it finds:
 - Guests, the server-notices user (Tuwunel sends no server notices) and local
   room members without an account: each becomes a deactivated account, counted
   as `reserved`, so nobody can register the name and inherit its messages.
-- To-device messages Synapse hadn't yet delivered to other servers, and
-  deactivations it hadn't finished, whose users may still be in rooms.
+- Deactivations Synapse hadn't finished, whose users may still be in rooms.
 - Synapse's cache of remote users' devices (`device_lists_remote_cache`),
   counted. Tuwunel keeps no copy of other servers' device keys and asks
   their server on every key query, so while a server is unreachable its
@@ -142,9 +145,8 @@ The report lists each of these it finds:
   sees none, and can't verify them, until that server is back. Synapse's copy
   of remote users' cross-signing keys is imported, so your users'
   verification of remote users carries over.
-- Work Synapse hadn't finished sending: appservice transactions (those bridges
-  miss the events in them), device list updates and the latest events for
-  other servers (they catch up from the next event they receive).
+- The latest events Synapse hadn't sent other servers: they catch up from
+  the next event they receive.
 - Admin tasks Synapse hadn't finished, such as room deletions and history
   purges: run them again in Tuwunel's admin room.
 - Thread subscriptions (MSC4306), sticky events (MSC4354; imported, and still
