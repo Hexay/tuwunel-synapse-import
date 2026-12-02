@@ -4,11 +4,14 @@ Part of [Migrating from Synapse](migrating-from-synapse.md).
 
 ## Measured times
 
-Measured on a 16-core test machine shared with other work (load 50 to 70),
+Measured on a 16-core test machine shared with other work (load 10 to 70),
 against PostgreSQL on the same machine. Wall times varied 15 to 30% between
-identical runs.
+identical runs, and up to twice that between a busy and a quiet hour. Release
+means the `release-debuginfo` profile (release optimisation with line-table
+debug info); debug is the dev profile, several times slower, listed only
+because the test suite runs on it. Each table says which version it measured.
 
-Plain import, release build (`release-debuginfo`) of an earlier version:
+Plain import, release build of an earlier version:
 
 | Synapse database | Events | Rooms | Import | Peak memory | `--import-verify-only` |
 |---|---|---|---|---|---|
@@ -17,41 +20,43 @@ Plain import, release build (`release-debuginfo`) of an earlier version:
 
 Shadow import, then a delta after live changes (messages, a new room,
 devices, logouts, account changes), against a plain import of the same
-database:
+database, this version:
 
 | | Plain import | Delta with `--import-verify-delta` (downtime) | Full `--import-verify-only` after |
 |---|---|---|---|
-| 1.0 GB database, release build | 13 s | 9 s | 16 to 17 s |
-| 1.0 GB database, debug build | 48 s | 21 s | 124 to 134 s |
-| Small database (a few hundred events), debug build | 7 s | 2 s | 4 s |
-| Small database, SQLite, debug build | 8 s | 3 s | 4 s |
+| 1.0 GB database, release build | 12 s | 8 s | 17 s |
+| 1.0 GB database, debug build | 106 to 122 s | 35 to 40 s | 216 to 253 s |
+| Small database (a few hundred events), debug build | 14 s | 4 to 5 s | 7 to 9 s |
+| Small database, SQLite, live, debug build | 12 to 16 s | 4 to 5 s | 7 to 8 s |
 
-The delta's scoped verify took 1.4 s (release; 19.9 s debug) against
-16.7 s (132.6 s) for the full one. One of the 3 rooms it entered holds
-980,980 of the 982,729 notifications: those from before the shadow are
-compared by who is listed at which event, through the by-room index a
-shadow import keeps (a plain import doesn't write it), and only the newer
-ones in full. A delta without `--import-verify` leaves all verifying to a
-later `--import-verify-only`. The delta also ran beside a live Synapse with
+The debug rows ran inside the full test suite, with two other stages beside
+them; the same 1.0 GB rows took 48 s, 22 to 27 s and 121 to 147 s in a
+quieter hour. The delta's scoped verify took 1.4 s (release) against 16.0 s
+for the full one, and 36.8 s against 237.8 s (debug). One of the 3 rooms it
+entered holds nearly all of the database's notifications: those from before
+the shadow are compared by who is listed at which event, through the by-room
+index a shadow import keeps (a plain import doesn't write it), and only the
+newer ones in full. A delta without `--import-verify` leaves all verifying to
+a later `--import-verify-only`. The delta also ran beside a live Synapse with
 MAS, and at 9.1 GB (below).
 
 The current build trims the allocator during big rooms, which halves the
-peak on the 2.6 GB database. Measured with it (release optimisation with
-line-table debug info, four room workers; the first three rows in a quieter
-hour, the 9.1 GB row on a machine shared with other jobs, so its time is an
-upper bound; event counts differ slightly as the test databases were
-rebuilt):
+peak on the 2.6 GB database. Measured with it (release, four room workers;
+the 2.6 and 4.7 GB rows on an earlier version in a quieter hour, the 9.1 GB
+row on the version before this one on a machine shared with other jobs, so
+its time is an upper bound; event counts differ slightly as the test
+databases were rebuilt):
 
 | Synapse database | Events | Import | Peak memory | `--import-verify-only` |
 |---|---|---|---|---|
-| 1.0 GB | 34,035 to 34,154 | 5 to 8 s | 300 to 350 MiB | |
+| 1.0 GB, this version | 34,154 | 7.4 s (15.4 s in a busy hour) | 346 to 353 MiB | |
 | 2.6 GB (as above) | 303,047 to 303,149 | 85 to 102 s | 2.4 to 2.5 GB | |
 | 4.7 GB, one room of 20,000 members and 800,000 messages, 5,000 rooms | 987,047 | 279 to 370 s | 3.1 GB | 39 s, 1.6 GB |
 | 9.1 GB, one room of 20,000 members and 2,000,000 messages, 11,067 rooms | 2,355,166 | 916 s | 3,374 MiB | 220 s, 4,958 MiB |
 
-Over all four databases an event cost 0.39 ms (least squares; the shared
-machine's 9.1 GB point weighs most, so this leans high), so time grows
-about linearly in events. Bytes per event differ between the test databases
+Over all four databases an event cost 0.39 ms (the slope of a least-squares
+line; the shared machine's 9.1 GB point weighs most, so this leans high), so
+time grows about linearly in events. Bytes per event differ between the test databases
 (5.9 KB, then 3.2 KB per added event; 3.9 KB on average at 9.1 GB), so a
 database's size predicts its event count only loosely: count its events
 (`SELECT count(*) FROM events`) and allow about 0.4 ms each, roughly 42 to
@@ -62,7 +67,9 @@ memory grows with the database. Media copy time comes on top; see below.
 On the 9.1 GB database a shadow import took 904 s, and a delta after 100 new
 messages 62 s; its `--import-verify-delta` needed more than 5 GB, since it
 re-checks every notification of a room it enters (here 1,000,006 in one
-room). A live MAS delta on the small MAS database took 3 to 4 s (release).
+room). A live MAS delta on the small MAS database took 3 to 4 s (release,
+the version before this one) and 15 to 26 s (debug, this version), its full
+verify included.
 
 Copying media reads and writes each file in 8 MiB parts: a 1 GiB upload adds
 no measurable peak memory (before, about twice its size).
