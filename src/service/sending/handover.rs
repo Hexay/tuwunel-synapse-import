@@ -10,21 +10,30 @@ use futures::TryStreamExt;
 use ruma::{OwnedServerName, ServerName};
 use tuwunel_core::{Result, implement, utils::string_from_bytes};
 
-use super::{Destination, EduBuf, SendingEvent, Service};
+use super::{Destination, EduBuf, HandoverTxn, SendingEvent, Service};
 use crate::rooms::timeline::RawPduId;
 
 const STARTUP_WAKE: &[u8] = b"sending_startup_wake\xFF";
 
-/// Queues `pdu_ids` for `appservice` in place of what it had queued. The
-/// first is made active, so the next start sends it; each delivery then
-/// drains the rest in queue order (by room, then by event).
+/// Queues `txns` and then `rest` for `appservice` in place of what it had
+/// queued. Each transaction goes out whole under its own ID, oldest first
+/// (`handover_txns`); each delivery after them drains `rest` in queue order (by
+/// room, then by event). Without transactions the first of `rest` is made
+/// active, so the next start sends it.
 #[implement(Service)]
-pub async fn hand_over_appservice(&self, appservice: &str, pdu_ids: &[RawPduId]) -> Result {
+pub async fn hand_over_appservice(
+	&self,
+	appservice: &str,
+	txns: &[HandoverTxn],
+	rest: &[RawPduId],
+) -> Result {
 	let dest = Destination::Appservice(appservice.to_owned());
 	self.db.delete_all_requests_for(&dest).await?;
 
-	let events: Vec<_> = pdu_ids
+	let events: Vec<_> = txns
 		.iter()
+		.flat_map(|txn| txn.pdu_ids.iter())
+		.chain(rest)
 		.copied()
 		.map(SendingEvent::Pdu)
 		.collect();
@@ -32,10 +41,12 @@ pub async fn hand_over_appservice(&self, appservice: &str, pdu_ids: &[RawPduId])
 		.db
 		.queue_requests(events.iter().map(|event| (event, &dest)));
 
-	if let Some(first) = keys
-		.into_iter()
-		.zip(events)
-		.min_by(|a, b| a.0.cmp(&b.0))
+	self.record_handover_txns(&dest, txns).await?;
+	if txns.iter().all(|txn| txn.pdu_ids.is_empty())
+		&& let Some(first) = keys
+			.into_iter()
+			.zip(events)
+			.min_by(|a, b| a.0.cmp(&b.0))
 	{
 		self.db.mark_as_active(once(&first));
 	}

@@ -2,6 +2,7 @@ mod data;
 mod dest;
 mod device;
 mod handover;
+mod handover_txns;
 mod queue;
 mod sender;
 #[cfg(test)]
@@ -30,6 +31,7 @@ use tuwunel_core::{
 pub use self::{
 	data::{Data, Park},
 	dest::Destination,
+	handover_txns::HandoverTxn,
 	sender::{EDU_LIMIT, PDU_LIMIT},
 };
 use self::{queue::Control, worker::num_senders};

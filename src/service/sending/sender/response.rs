@@ -60,7 +60,15 @@ async fn handle_response_ok<'a>(
 		| Destination::Federation(server) =>
 			self.federation_batch(&dest, server, NewEvents::new())
 				.await,
-		| _ => Selection::Events(self.resume_queued(&dest, &[]).await),
+		| Destination::Appservice(_) => match self.claim_handover_txn(&dest).await {
+			| Ok(Some(items)) => Selection::Events(items),
+			| Ok(None) => Selection::Events(self.resume_queued(&dest, &[]).await),
+			| Err(error) => {
+				warn!(?dest, %error, "Reading the handed-over transactions failed");
+				Selection::Events(self.resume_queued(&dest, &[]).await)
+			},
+		},
+		| Destination::Push(..) => Selection::Events(self.resume_queued(&dest, &[]).await),
 	};
 
 	run_status(&dest, statuses);

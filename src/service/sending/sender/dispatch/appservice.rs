@@ -20,6 +20,7 @@ use tuwunel_core::{
 	smallvec::SmallVec,
 	utils::{
 		IterStream, ReadyExt, calculate_hash,
+		hash::sha256::Digest,
 		stream::{BroadbandExt, WidebandExt},
 	},
 };
@@ -142,13 +143,7 @@ pub(super) async fn send_events_dest_appservice(
 		.ready_fold(parts, Parts::merge)
 		.await;
 
-	let txn_hash = calculate_hash(events.iter().filter_map(|e| match e {
-		| SendingEvent::Edu(b)
-		| SendingEvent::ToDevice(b)
-		| SendingEvent::DeviceListChanged(b) => Some(b.as_ref()),
-		| SendingEvent::Pdu(b) => Some(b.as_ref()),
-		| SendingEvent::BadgeRefresh | SendingEvent::Flush => None,
-	}));
+	let txn_hash = txn_hash(&events);
 
 	let (device_lists, device_one_time_keys_count, device_unused_fallback_key_types) = if msc3202
 	{
@@ -177,8 +172,13 @@ pub(super) async fn send_events_dest_appservice(
 		return Ok(Destination::Appservice(id));
 	}
 
+	let txn_id = match self.handover_txn_id(&id, &txn_hash).await {
+		| Some(txn_id) => txn_id,
+		| None => URL_SAFE_NO_PAD.encode(txn_hash),
+	};
+
 	let request = PushEventsRequest {
-		txn_id: URL_SAFE_NO_PAD.encode(txn_hash).into(),
+		txn_id: txn_id.into(),
 		events: pdus,
 		ephemeral: edus,
 		to_device,
@@ -193,9 +193,23 @@ pub(super) async fn send_events_dest_appservice(
 		.send_request(info.registration, request)
 		.await
 	{
-		| Ok(_) => Ok(Destination::Appservice(id)),
+		| Ok(_) => {
+			self.forget_handover_txn_id(&id, &txn_hash);
+			Ok(Destination::Appservice(id))
+		},
 		| Err(e) => Err((Destination::Appservice(id), e)),
 	}
+}
+
+/// What a transaction is known by: a retry of the same events hashes alike.
+pub(in crate::sending::sender) fn txn_hash(events: &[SendingEvent]) -> Digest {
+	calculate_hash(events.iter().filter_map(|e| match e {
+		| SendingEvent::Edu(b)
+		| SendingEvent::ToDevice(b)
+		| SendingEvent::DeviceListChanged(b) => Some(b.as_ref()),
+		| SendingEvent::Pdu(b) => Some(b.as_ref()),
+		| SendingEvent::BadgeRefresh | SendingEvent::Flush => None,
+	}))
 }
 
 #[implement(Service)]

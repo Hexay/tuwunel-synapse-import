@@ -5,6 +5,8 @@ mod push;
 use futures::{FutureExt, future::BoxFuture};
 use tuwunel_core::{Error, Result, implement};
 
+#[cfg(test)]
+pub(super) use self::appservice::txn_hash;
 use super::split::Split;
 use crate::sending::{
 	Destination, Service,

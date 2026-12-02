@@ -1,6 +1,9 @@
 use serde_json::Value;
 
-use super::{stream_position, to_device, to_device_edu, unconfirmed};
+use super::{
+	appservice::{stream_position, unconfirmed},
+	to_device, to_device_edu,
+};
 use crate::{Report, source::TempDb};
 
 const SCHEMA: &str = "CREATE TABLE application_services_txns (as_id TEXT, txn_id BIGINT, event_ids \
@@ -11,7 +14,7 @@ const SCHEMA: &str = "CREATE TABLE application_services_txns (as_id TEXT, txn_id
 fn edu(buf: &[u8]) -> Value { serde_json::from_slice(buf).expect("an EDU") }
 
 #[tokio::test]
-async fn unconfirmed_events_in_transaction_order() {
+async fn unconfirmed_transactions_in_order_each_whole() {
 	let db = TempDb::new(
 		"outbox-txns",
 		&format!(
@@ -23,12 +26,15 @@ async fn unconfirmed_events_in_transaction_order() {
 	);
 	let mut report = Report::default();
 
-	let ids = unconfirmed(&db.source().await, "bridge", &mut report)
+	let txns = unconfirmed(&db.source().await, "bridge", &mut report)
 		.await
 		.expect("the query runs");
 
-	let ids: Vec<_> = ids.iter().map(|id| id.as_str()).collect();
-	assert_eq!(ids, ["$a", "$b", "$c", "$d"]);
+	let txns: Vec<(i64, Vec<&str>)> = txns
+		.iter()
+		.map(|(txn, ids)| (*txn, ids.iter().map(|id| id.as_str()).collect()))
+		.collect();
+	assert_eq!(txns, [(7, vec!["$a", "$b"]), (12, vec!["$c", "$d"])]);
 	assert_eq!(report.skipped.len(), 1, "{:?}", report.skipped);
 	assert!(
 		report.skipped[0].starts_with("appservice bridge txn 13"),

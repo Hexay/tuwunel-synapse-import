@@ -6,20 +6,20 @@
 //! Synapse deletes an appservice transaction once the appservice confirms
 //! it, so every row left in `application_services_txns` is unconfirmed; past
 //! `appservice_stream_position` are the events it hadn't yet put in one, which
-//! it would have on its next start. Each event is queued once, replacing what
-//! an earlier run queued, so a delta drops what was confirmed since the shadow.
+//! it would have on its next start (`appservice`). Each event is queued once,
+//! replacing what an earlier run queued, so a delta drops what was confirmed
+//! since the shadow.
 
-use std::collections::{BTreeMap, HashSet};
+mod appservice;
+#[cfg(test)]
+mod tests;
 
-use ruma::{OwnedEventId, OwnedServerName};
+use std::collections::BTreeMap;
+
+use ruma::OwnedServerName;
 use serde_json::{Value, json};
 use tuwunel_core::{Result, err};
-use tuwunel_service::{
-	Services,
-	appservice::{RegistrationInfo, receivers},
-	rooms::timeline::RawPduId,
-	sending::EduBuf,
-};
+use tuwunel_service::{Services, sending::EduBuf};
 
 use super::{Report, source::Source};
 
@@ -27,145 +27,10 @@ use super::{Report, source::Source};
 const OPENTRACING: &str = "org.matrix.opentracing_context";
 
 pub(super) async fn import(services: &Services, source: &Source, report: &mut Report) -> Result {
-	let appservices: Vec<RegistrationInfo> = receivers(&*services.appservice.read().await)
-		.cloned()
-		.collect();
-
-	let position = stream_position(source).await?;
-	for appservice in &appservices {
-		let id = &appservice.registration.id;
-		let mut event_ids = unconfirmed(source, id, report).await?;
-		if let Some(position) = position {
-			event_ids.extend(unprocessed(services, source, appservice, position).await?);
-		}
-
-		let pdu_ids = pdu_ids(services, id, event_ids, report).await;
-		report.appservice_backlog = report
-			.appservice_backlog
-			.saturating_add(pdu_ids.len());
-
-		services
-			.sending
-			.hand_over_appservice(id, &pdu_ids)
-			.await?;
-	}
+	appservice::import(services, source, report).await?;
 
 	let edus = to_device(source, report).await?;
 	services.sending.hand_over_edus(edus).await
-}
-
-/// The events in `appservice`'s transactions, oldest first.
-pub(super) async fn unconfirmed(
-	source: &Source,
-	appservice: &str,
-	report: &mut Report,
-) -> Result<Vec<OwnedEventId>> {
-	let rows = source
-		.rows(
-			"SELECT txn_id, event_ids FROM application_services_txns WHERE as_id = $1 ORDER BY \
-			 txn_id",
-			&[&appservice],
-		)
-		.await?;
-
-	let mut event_ids = Vec::new();
-	for row in rows {
-		let txn: i64 = row.get(0);
-		let ids = serde_json::from_str::<Vec<OwnedEventId>>(row.get(1))
-			.map_err(|e| err!("invalid event_ids: {e}"));
-		if let Some(ids) = report.keep(format_args!("appservice {appservice} txn {txn}"), ids) {
-			event_ids.extend(ids);
-		}
-	}
-
-	Ok(event_ids)
-}
-
-/// How far Synapse had read the event stream for its appservices.
-pub(super) async fn stream_position(source: &Source) -> Result<Option<i64>> {
-	if !source
-		.has_table("appservice_stream_position")
-		.await?
-	{
-		return Ok(None);
-	}
-
-	let rows = source
-		.rows("SELECT stream_ordering FROM appservice_stream_position", &[])
-		.await?;
-
-	Ok(rows
-		.first()
-		.and_then(|row| row.get::<_, Option<i64>>(0)))
-}
-
-/// The events past `position` that `appservice` is interested in.
-async fn unprocessed(
-	services: &Services,
-	source: &Source,
-	appservice: &RegistrationInfo,
-	position: i64,
-) -> Result<Vec<OwnedEventId>> {
-	let rows = source
-		.rows(
-			"SELECT event_id FROM events WHERE stream_ordering > $1 AND NOT outlier ORDER BY \
-			 stream_ordering",
-			&[&position],
-		)
-		.await?;
-
-	let mut event_ids = Vec::new();
-	for row in rows {
-		let Ok(event_id) = OwnedEventId::try_from(row.get::<_, &str>(0)) else {
-			continue;
-		};
-
-		let Ok(pdu) = services.timeline.get_pdu(&event_id).await else {
-			continue;
-		};
-
-		if services
-			.appservice
-			.should_append_to(appservice, &pdu)
-			.await
-		{
-			event_ids.push(event_id);
-		}
-	}
-
-	Ok(event_ids)
-}
-
-/// Each event's ID in the timeline, first occurrence only; those the import
-/// didn't store (Synapse rejected them) are counted in the report.
-async fn pdu_ids(
-	services: &Services,
-	appservice: &str,
-	event_ids: Vec<OwnedEventId>,
-	report: &mut Report,
-) -> Vec<RawPduId> {
-	let mut seen = HashSet::new();
-	let mut pdu_ids = Vec::new();
-	let mut missing = 0_usize;
-	for event_id in event_ids {
-		if !seen.insert(event_id.clone()) {
-			continue;
-		}
-
-		match services.timeline.get_pdu_id(&event_id).await {
-			| Ok(pdu_id) => pdu_ids.push(pdu_id),
-			| Err(_) => missing = missing.saturating_add(1),
-		}
-	}
-
-	if missing > 0 {
-		report.skip(format!(
-			"appservice {appservice}: {missing} events Synapse hadn't delivered to it aren't in \
-			 the timeline"
-		));
-	}
-
-	pdu_ids
 }
 
 /// Each server's queued to-device messages, oldest first, as the EDUs
@@ -218,6 +83,3 @@ pub(super) fn to_device_edu(messages_json: &str) -> Result<EduBuf> {
 
 	Ok(buf)
 }
-
-#[cfg(test)]
-mod tests;
