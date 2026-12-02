@@ -91,6 +91,12 @@ pub struct Report {
 	pub(super) media_copied: media::Copied,
 	pub presence: usize,
 	pub appservices: usize,
+	/// Events queued for appservices that Synapse hadn't delivered to them.
+	#[serde(default)]
+	pub appservice_backlog: usize,
+	/// To-device messages queued for other servers that Synapse hadn't sent.
+	#[serde(default)]
+	pub to_device_outbound: usize,
 	pub blocked_rooms: usize,
 	pub registration_tokens: usize,
 	pub delayed_events: usize,

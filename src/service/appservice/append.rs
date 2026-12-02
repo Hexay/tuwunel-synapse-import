@@ -61,7 +61,7 @@ async fn append_pdu_to(
 }
 
 #[implement(super::Service)]
-async fn should_append_to(&self, appservice: &RegistrationInfo, pdu: &Pdu) -> bool {
+pub async fn should_append_to(&self, appservice: &RegistrationInfo, pdu: &Pdu) -> bool {
 	if self
 		.services
 		.state_cache

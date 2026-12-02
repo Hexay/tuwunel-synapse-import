@@ -14,11 +14,6 @@ const LEFTOVERS: &[(&str, &str, &str)] = &[
 	("event_reports", "", "event reports: tuwunel keeps none"),
 	("room_reports", "", "room reports: tuwunel keeps none"),
 	("user_reports", "", "user reports: tuwunel keeps none"),
-	(
-		"device_federation_outbox",
-		"",
-		"to-device messages Synapse hadn't delivered to other servers yet",
-	),
 	("ratelimit_override", "", "per-user rate limit overrides"),
 	(
 		"users_pending_deactivation",
@@ -50,11 +45,6 @@ const LEFTOVERS: &[(&str, &str, &str)] = &[
 		"appservice_room_list",
 		"",
 		"rooms in appservice network directories: tuwunel has none, so they aren't listed",
-	),
-	(
-		"application_services_txns",
-		"",
-		"appservice transactions Synapse hadn't delivered: those bridges won't get these events",
 	),
 	(
 		"device_lists_remote_cache",
