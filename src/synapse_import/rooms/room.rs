@@ -45,15 +45,25 @@ pub(super) async fn import(
 		.get_or_create_shortroomid(room_id)
 		.await;
 
-	let skipped =
+	let mut skipped =
 		events::store_outliers(services, source, room_id, version, since, erased, report).await?;
 
 	let mut states = EventStates::new(StateGroups::load(services, source, room_id).await?);
 	let state_lock = services.state.mutex.lock(room_id).await;
 
 	if let Some(since) = since {
-		backfill::prepend(services, source, room_id, version, since, erased, &mut states, report)
-			.await?;
+		backfill::prepend(
+			services,
+			source,
+			room_id,
+			version,
+			since,
+			erased,
+			&mut states,
+			&mut skipped,
+			report,
+		)
+		.await?;
 	}
 
 	let appended =

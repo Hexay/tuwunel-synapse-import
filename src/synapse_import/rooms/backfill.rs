@@ -40,6 +40,7 @@ pub(super) async fn prepend(
 	since: Since,
 	erased: &HashSet<OwnedUserId>,
 	states: &mut EventStates,
+	skipped: &mut HashSet<String>,
 	report: &mut Report,
 ) -> Result {
 	let oldest = pinned_oldest_depth(services, room_id).await;
@@ -49,8 +50,10 @@ pub(super) async fn prepend(
 		positions: &below,
 	};
 
-	events::store_outliers_where(services, source, room_id, version, rows, erased, report)
-		.await?;
+	events::store_outliers_where(
+		services, source, room_id, version, rows, erased, skipped, report,
+	)
+	.await?;
 
 	// Without a timeline here yet, the room's whole timeline is older.
 	let depth = oldest.unwrap_or(i64::MAX);

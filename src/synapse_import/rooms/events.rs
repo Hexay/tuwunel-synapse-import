@@ -61,7 +61,11 @@ pub(super) async fn store_outliers(
 			.map_or(&[], |positions| positions.as_slice()),
 	};
 
-	store_outliers_where(services, source, room_id, version, rows, erased, report).await
+	let mut skipped = HashSet::new();
+	store_outliers_where(services, source, room_id, version, rows, erased, &mut skipped, report)
+		.await?;
+
+	Ok(skipped)
 }
 
 /// A room's rows past `e.room_id = $1`: an `AND ...` on `events e`, binding
@@ -71,6 +75,9 @@ pub(super) struct Rows<'a> {
 	pub(super) positions: &'a [i64],
 }
 
+/// As [`store_outliers`], adding to `skipped`; a row already in it was left
+/// out and counted by an earlier pass over the room, and is passed over.
+#[expect(clippy::too_many_arguments)]
 pub(super) async fn store_outliers_where(
 	services: &Services,
 	source: &Source,
@@ -78,8 +85,9 @@ pub(super) async fn store_outliers_where(
 	version: &RoomVersionId,
 	rows: Rows<'_>,
 	erased: &HashSet<OwnedUserId>,
+	skipped: &mut HashSet<String>,
 	report: &mut Report,
-) -> Result<HashSet<String>> {
+) -> Result {
 	let rules = room_version::rules(version)?;
 	let sql = format!(
 		"SELECT e.event_id, j.json, e.outlier, e.rejection_reason IS NOT NULL OR r.event_id IS \
@@ -94,10 +102,9 @@ pub(super) async fn store_outliers_where(
 			.await?
 	);
 
-	let mut skipped = HashSet::new();
 	while let Some(row) = rows.try_next().await? {
 		let event_id: &str = row.get(0);
-		if delta && held(services, event_id, row.get(2)).await {
+		if skipped.contains(event_id) || (delta && held(services, event_id, row.get(2)).await) {
 			continue;
 		}
 
@@ -124,7 +131,7 @@ pub(super) async fn store_outliers_where(
 		}
 	}
 
-	Ok(skipped)
+	Ok(())
 }
 
 /// `event_id` if it was stored, for a row that refers to it.
