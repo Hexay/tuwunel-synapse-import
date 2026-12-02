@@ -24,14 +24,14 @@ database, this version:
 
 | | Plain import | Delta with `--import-verify-delta` (downtime) | Full `--import-verify-only` after |
 |---|---|---|---|
-| 1.0 GB database, release build | 12 s | 8 s | 17 s |
+| 1.0 GB database, release build | 10 s | 8 s | 14 to 15 s |
 | 1.0 GB database, debug build | 106 to 122 s | 35 to 40 s | 216 to 253 s |
 | Small database (a few hundred events), debug build | 14 s | 4 to 5 s | 7 to 9 s |
 | Small database, SQLite, live, debug build | 12 to 16 s | 4 to 5 s | 7 to 8 s |
 
 The debug rows ran inside the full test suite, with two other stages beside
 them; the same 1.0 GB rows took 48 s, 22 to 27 s and 121 to 147 s in a
-quieter hour. The delta's scoped verify took 1.4 s (release) against 16.0 s
+quieter hour. The delta's scoped verify took 1.5 s (release) against 14.4 s
 for the full one, and 36.8 s against 237.8 s (debug). One of the 3 rooms it
 entered holds nearly all of the database's notifications: those from before
 the shadow are compared by who is listed at which event, through the by-room
