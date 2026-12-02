@@ -70,6 +70,11 @@ pub(super) async fn import(services: &Services, source: &Source, report: &mut Re
 /// The registrations the appservices phase made, which it persists: it
 /// removes any other, and a config one it can't replace is never persisted.
 async fn synapse_appservices(services: &Services) -> Vec<RegistrationInfo> {
+	// A resumed import that skips the appservices phase reaches this before
+	// the boot-time load ends, which would leave every bridge without its
+	// backlog.
+	services.appservice.loaded().await;
+
 	let persisted: HashSet<String> = services
 		.appservice
 		.iter_db_ids()
