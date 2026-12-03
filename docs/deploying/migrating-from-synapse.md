@@ -165,9 +165,11 @@ At cutover:
 The delta refuses, before writing anything, when it can't carry a change
 over: a room deleted or purged since the shadow, a user erased since, or
 Synapse backfilling events into the middle of a room's history outside the
-gaps the shadow reserved there (`history_gaps`; what lands in one fills it, and
-history from before a room's oldest event is prepended). Start Synapse
-again and import into a new database. Verify after a delta is a full pass;
+gaps the shadow reserved there, or more than 32,768 into one gap
+(`history_gaps`; what lands in one fills it, and history from before a
+room's oldest event is prepended). Start Synapse again and import into a
+new database. A delta killed while it fills a gap or prepends history
+finishes when run again; an event it can't store is reported once. Verify after a delta is a full pass;
 add `--import-verify-delta` to check only the rooms the delta imported into
 (every other domain is still checked whole, but notifications only in those
 rooms, the ones from before the shadow by who is listed where; a room the

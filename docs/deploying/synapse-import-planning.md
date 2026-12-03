@@ -20,19 +20,21 @@ Plain import, release build of an earlier version:
 
 Shadow import, then a delta after live changes (messages, a new room,
 devices, logouts, account changes), against a plain import of the same
-database, this version:
+database. The debug rows are this version; the release row is an earlier
+revision of it, before its last appservice fixes, which the delta doesn't
+run into on this database:
 
 | | Plain import | Delta with `--import-verify-delta` (downtime) | Full `--import-verify-only` after |
 |---|---|---|---|
-| 1.0 GB database, release build | 10 s | 8 s | 14 to 15 s |
-| 1.0 GB database, debug build | 106 to 122 s | 35 to 40 s | 216 to 253 s |
-| Small database (a few hundred events), debug build | 14 s | 4 to 5 s | 7 to 9 s |
-| Small database, SQLite, live, debug build | 12 to 16 s | 4 to 5 s | 7 to 8 s |
+| 1.0 GB database, release build | 12 s | 10 s | 18 to 23 s |
+| 1.0 GB database, debug build | 51 to 58 s | 23 to 24 s | 135 to 141 s |
+| Small database (a few hundred events), debug build | 9 to 10 s | 3 to 4 s | 4 to 6 s |
+| Small database, SQLite, live, debug build | 10 to 14 s | 3 to 4 s | 4 to 6 s |
 
-The debug rows ran inside the full test suite, with two other stages beside
-them; the same 1.0 GB rows took 48 s, 22 to 27 s and 121 to 147 s in a
-quieter hour. The delta's scoped verify took 1.5 s (release) against 14.4 s
-for the full one, and 36.8 s against 237.8 s (debug). One of the 3 rooms it
+The debug rows ran inside the full test suite, beside other stages; the
+release row once, alone. The delta's scoped verify took 1.7 s (release)
+against 22.8 s for the full one, and 20.1 to 21.1 s against 134.5 to 137.6 s
+(debug). One of the 3 rooms it
 entered holds nearly all of the database's notifications: those from before
 the shadow are compared by who is listed at which event, through the by-room
 index a shadow import keeps (a plain import doesn't write it), and only the
@@ -43,13 +45,13 @@ MAS, and at 9.1 GB (below).
 The current build trims the allocator during big rooms, which halves the
 peak on the 2.6 GB database. Measured with it (release, four room workers;
 the 2.6 and 4.7 GB rows on an earlier version in a quieter hour, the 9.1 GB
-row on the version before this one on a machine shared with other jobs, so
-its time is an upper bound; event counts differ slightly as the test
+row on a later, still earlier version on a machine shared with other jobs,
+so its time is an upper bound; event counts differ slightly as the test
 databases were rebuilt):
 
 | Synapse database | Events | Import | Peak memory | `--import-verify-only` |
 |---|---|---|---|---|
-| 1.0 GB, this version | 34,154 | 7.4 s (15.4 s in a busy hour) | 346 to 353 MiB | |
+| 1.0 GB, this version | 34,154 | 8.3 to 8.5 s | 348 to 351 MiB | |
 | 2.6 GB (as above) | 303,047 to 303,149 | 85 to 102 s | 2.4 to 2.5 GB | |
 | 4.7 GB, one room of 20,000 members and 800,000 messages, 5,000 rooms | 987,047 | 279 to 370 s | 3.1 GB | 39 s, 1.6 GB |
 | 9.1 GB, one room of 20,000 members and 2,000,000 messages, 11,067 rooms | 2,355,166 | 916 s | 3,374 MiB | 220 s, 4,958 MiB |
@@ -68,8 +70,8 @@ On the 9.1 GB database a shadow import took 904 s, and a delta after 100 new
 messages 62 s; its `--import-verify-delta` needed more than 5 GB, since it
 re-checks every notification of a room it enters (here 1,000,006 in one
 room). A live MAS delta on the small MAS database took 3 to 4 s (release,
-the version before this one) and 15 to 26 s (debug, this version), its full
-verify included.
+an earlier version) and 18 to 27 s (debug, this version), its full verify
+included.
 
 Copying media reads and writes each file in 8 MiB parts: a 1 GiB upload adds
 no measurable peak memory (before, about twice its size).
@@ -93,7 +95,17 @@ Rooms are imported side by side, four at a time by default, each on two more
 connections to Synapse's database. `--import-room-workers N` (1 to 64)
 changes that; more helps a server with many rooms when PostgreSQL and the
 disk have spare capacity. One room's import is never split, so the largest
-room sets the floor. Leave PostgreSQL's `max_connections` room for it.
+room sets the floor. Leave PostgreSQL's `max_connections` room for it. If
+the import stops with `Cannot connect to the database: db error`, the reason
+(`too many clients already`, for one) is in PostgreSQL's own log; the
+import doesn't repeat it.
+
+PostgreSQL in Docker gets a 64 MB `/dev/shm` by default. A parallel query
+over a big room can outgrow it, and the import's query then fails with
+`could not resize shared memory segment ... No space left on device`. Give
+the container more (`--shm-size=1g`, or `shm_size` in compose), or turn
+parallel queries off for the import (`ALTER DATABASE synapse SET
+max_parallel_workers_per_gather = 0`; the tests did this).
 
 ## Media
 
@@ -191,4 +203,5 @@ its source.
 With several event persisters (`stream_writers: events`), stop every worker
 before the import. Tested with two event persisters: the import verifies with
 no mismatches, and a shadow's delta starts from the lowest event writer's
-position, so events a lagging writer persisted late aren't skipped.
+position, so events a lagging writer persisted late aren't skipped, nor a
+room it created after the shadow.

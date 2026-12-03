@@ -83,6 +83,12 @@ or later as `!admin integrity check` in the admin room. Each check prints
 `clean` or what it found; `!admin integrity list` names them. A finding is
 worth reporting with the import's report and verify summary.
 
+End maintenance with `server shutdown`, and stop Tuwunel with SIGTERM, never
+`kill -9`. While any task holds a batch of writes open, Tuwunel defers
+writing its write-ahead log for every task, and flushes it when the last
+batch closes and at shutdown. A `kill -9` while a long batch is still open
+loses the writes made during it, other tasks' included.
+
 ## What stays behind
 
 Pending invites from other servers, and your users' knocks on their rooms,
@@ -96,8 +102,9 @@ finished sending: each bridge registered from Synapse's files gets the events
 it hadn't confirmed, once and in order within each room
 (`appservice_backlog`), a transaction Synapse had sent but not had confirmed
 resent whole under Synapse's transaction ID, as Synapse would have retried
-it. A bridge in Tuwunel's own config gets none of it, even under the same
-ID. Other servers get the
+it. The events inside such a transaction go out in Tuwunel's queue order
+(by room), not necessarily Synapse's order within it. A bridge in Tuwunel's
+own config gets none of it, even under the same ID. Other servers get the
 to-device messages queued for them (`to_device_outbound`). Devices keep the
 time and address Synapse last saw them at. A session caught mid-refresh (Synapse
 issued new tokens the client never used) keeps both generations, as Synapse
