@@ -42,7 +42,9 @@ pub(super) async fn record_handover_txns(
 			.try_collect()
 			.await?;
 
-		keys.iter().for_each(|key| global.remove(key));
+		for key in &keys {
+			global.remove(key);
+		}
 	}
 
 	let txns = txns.iter().filter(|txn| !txn.pdu_ids.is_empty());
