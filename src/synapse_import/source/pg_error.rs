@@ -67,7 +67,11 @@ mod tests {
 				.expect("startup message");
 			socket.write_u8(b'E').await.expect("sent");
 			socket
-				.write_u32(u32::try_from(body.len() + 4).expect("small"))
+				.write_u32(
+					u32::try_from(body.len())
+						.expect("small")
+						.saturating_add(4),
+				)
 				.await
 				.expect("sent");
 			socket.write_all(&body).await.expect("sent");
