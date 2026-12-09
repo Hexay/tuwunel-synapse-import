@@ -11,7 +11,7 @@ use tokio_postgres::{
 };
 use tuwunel_core::{Err, Result, err, error};
 
-use super::{Param, Row, Value, conninfo, tls};
+use super::{Param, Row, Value, conninfo, pg_error::Reason, tls};
 
 /// Streams run on their own connection: on a shared one, a query issued while
 /// a stream's rows are still unread would wait behind them forever. So lookups
@@ -33,7 +33,7 @@ impl Postgres {
 		let snapshot: String = client
 			.query_one("SELECT pg_export_snapshot()", &[])
 			.await
-			.map_err(|e| err!("Cannot share the database snapshot: {e}"))?
+			.map_err(|e| err!("Cannot share the database snapshot: {}", Reason(&e)))?
 			.get(0);
 
 		Self::join(url, snapshot, client, first).await
@@ -81,7 +81,7 @@ impl Postgres {
 		self.client
 			.query(sql, &params)
 			.await
-			.map_err(|e| err!("query failed: {e}: {sql}"))?
+			.map_err(|e| err!("query failed: {}: {sql}", Reason(&e)))?
 			.iter()
 			.map(convert)
 			.collect::<Result<_>>()
@@ -98,11 +98,11 @@ impl Postgres {
 			.streams
 			.query_raw(sql, params)
 			.await
-			.map_err(|e| err!("query failed: {e}: {sql}"))?;
+			.map_err(|e| err!("query failed: {}: {sql}", Reason(&e)))?;
 
 		let sql = sql.to_owned();
 		Ok(rows
-			.map_err(|e| err!("query failed: {e}"))
+			.map_err(|e| err!("query failed: {}", Reason(&e)))
 			.and_then(|row| futures::future::ready(convert(&row)))
 			.map_err(move |e| err!("{e}: {sql}")))
 	}
@@ -118,7 +118,7 @@ impl Postgres {
 				&[&self.pids],
 			)
 			.await
-			.map_err(|e| err!("query failed: {e}"))?;
+			.map_err(|e| err!("query failed: {}", Reason(&e)))?;
 
 		Ok((!rows.is_empty()).then(|| {
 			rows.iter()
@@ -143,18 +143,18 @@ async fn open(url: &str) -> Result<(Client, JoinHandle<()>)> {
 	let (client, connection) = config
 		.connect(tls::MakeRustls::new(&tls)?)
 		.await
-		.map_err(|e| err!("Cannot connect to the database: {e}"))?;
+		.map_err(|e| err!("Cannot connect to the database: {}", Reason(&e)))?;
 
 	let connection = tokio::spawn(async move {
 		if let Err(e) = connection.await {
-			error!("Database connection failed: {e}");
+			error!("Database connection failed: {}", Reason(&e));
 		}
 	});
 
 	client
 		.batch_execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
 		.await
-		.map_err(|e| err!("Cannot open a database snapshot: {e}"))?;
+		.map_err(|e| err!("Cannot open a database snapshot: {}", Reason(&e)))?;
 
 	Ok((client, connection))
 }
@@ -163,7 +163,7 @@ async fn share_snapshot(client: &Client, snapshot: &str) -> Result {
 	client
 		.batch_execute(&format!("SET TRANSACTION SNAPSHOT '{snapshot}'"))
 		.await
-		.map_err(|e| err!("Cannot share the database snapshot: {e}"))
+		.map_err(|e| err!("Cannot share the database snapshot: {}", Reason(&e)))
 }
 
 async fn backend_pid(client: &Client) -> Result<i32> {
@@ -171,7 +171,7 @@ async fn backend_pid(client: &Client) -> Result<i32> {
 		.query_one("SELECT pg_backend_pid()", &[])
 		.await
 		.map(|row| row.get(0))
-		.map_err(|e| err!("query failed: {e}"))
+		.map_err(|e| err!("query failed: {}", Reason(&e)))
 }
 
 /// The row's values, for the types Synapse and MAS columns have; a query
@@ -214,7 +214,7 @@ fn get<'a, T: FromSql<'a>>(
 ) -> Result<Value> {
 	row.try_get::<_, Option<T>>(idx)
 		.map(|found| found.map_or(Value::Null, value))
-		.map_err(|e| err!("column {idx}: {e}"))
+		.map_err(|e| err!("column {idx}: {}", Reason(&e)))
 }
 
 /// JSON or JSONB as its text.

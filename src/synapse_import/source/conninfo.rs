@@ -12,6 +12,8 @@ use tokio_postgres::{
 use tuwunel_core::{Err, Result, err};
 use url::Url;
 
+use super::pg_error::Reason;
+
 /// How the server's certificate is checked, as libpq's `sslmode` says.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Verify {
@@ -97,7 +99,9 @@ pub(super) fn parse(conninfo: &str) -> Result<(Config, Tls)> {
 
 	let mut config = config
 		.parse::<Config>()
-		.map_err(|e| err!("the connection string:cannot read the connection string: {e}"))?;
+		.map_err(|e| {
+			err!("the connection string:cannot read the connection string: {}", Reason(&e))
+		})?;
 
 	if unix_sockets_only(&config) {
 		config.ssl_mode(SslMode::Disable);

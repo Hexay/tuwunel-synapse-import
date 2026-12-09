@@ -9,6 +9,7 @@ mod binding;
 mod client_cert;
 mod conninfo;
 mod locate;
+mod pg_error;
 mod postgres;
 mod row;
 mod sqlite;

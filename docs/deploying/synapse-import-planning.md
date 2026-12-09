@@ -95,10 +95,10 @@ Rooms are imported side by side, four at a time by default, each on two more
 connections to Synapse's database. `--import-room-workers N` (1 to 64)
 changes that; more helps a server with many rooms when PostgreSQL and the
 disk have spare capacity. One room's import is never split, so the largest
-room sets the floor. Leave PostgreSQL's `max_connections` room for it. If
-the import stops with `Cannot connect to the database: db error`, the reason
-(`too many clients already`, for one) is in PostgreSQL's own log; the
-import doesn't repeat it.
+room sets the floor. Leave PostgreSQL's `max_connections` room for it: an
+import that runs out stops with `Cannot connect to the database: FATAL
+53300: sorry, too many clients already`. Database errors name PostgreSQL's
+severity, SQLSTATE code and message, as its own log does.
 
 PostgreSQL in Docker gets a 64 MB `/dev/shm` by default. A parallel query
 over a big room can outgrow it, and the import's query then fails with
