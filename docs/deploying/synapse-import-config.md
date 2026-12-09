@@ -140,6 +140,13 @@ without TLS. Over a Unix
 socket (`host=/run/postgresql`, or `%2Frun%2Fpostgresql` as a URL's host),
 `sslmode` is ignored, as in libpq.
 
+A failed connection or query names PostgreSQL's severity, SQLSTATE code and
+message, and its detail and hint when it sends them: a wrong password stops
+with `Cannot connect to the database: FATAL 28P01: password authentication
+failed for user "synapse"`, a missing database with `FATAL 3D000`, a role
+over its connection limit with `FATAL 53300`. The message doesn't include
+the connection string or its password.
+
 ## Refusals
 
 The import refuses to start, listing every problem at once. Nothing is

@@ -10,6 +10,12 @@ identical runs, and up to twice that between a busy and a quiet hour. Release
 means the `release-debuginfo` profile (release optimisation with line-table
 debug info); debug is the dev profile, several times slower, listed only
 because the test suite runs on it. Each table says which version it measured.
+"This version" is release build sha256
+`8421f314d27a2d8aeebe652a28769210cffb39f02a1fd2b55765811357622949` and debug
+build `78a87fed160bdd77e878a1d5862a36105c8550b17b801282c300ef745dd39ce4`,
+both from commit `84ebe983b`; "the previous revision" is release
+`b6c510c92baf737f…` from `502abca03`, which differs in how database errors
+are worded and in one loop's form, not in what the import does.
 
 Plain import, release build of an earlier version:
 
@@ -20,21 +26,23 @@ Plain import, release build of an earlier version:
 
 Shadow import, then a delta after live changes (messages, a new room,
 devices, logouts, account changes), against a plain import of the same
-database. The debug rows are this version; the release row is an earlier
-revision of it, before its last appservice fixes, which the delta doesn't
-run into on this database:
+database. Every row is this version, measured inside the full test suite
+beside other stages (four release runs, three debug runs, at load 20 to 60;
+the spread is mostly that load):
 
 | | Plain import | Delta with `--import-verify-delta` (downtime) | Full `--import-verify-only` after |
 |---|---|---|---|
-| 1.0 GB database, release build | 12 s | 10 s | 18 to 23 s |
-| 1.0 GB database, debug build | 51 to 58 s | 23 to 24 s | 135 to 141 s |
-| Small database (a few hundred events), debug build | 9 to 10 s | 3 to 4 s | 4 to 6 s |
-| Small database, SQLite, live, debug build | 10 to 14 s | 3 to 4 s | 4 to 6 s |
+| 1.0 GB database, release build | 10 to 38 s | 9 to 17 s | 14 to 32 s |
+| 1.0 GB database, debug build | 55 to 131 s | 22 to 47 s | 122 to 268 s |
+| Small database (a few hundred events), release build | 10 to 11 s | 7 to 8 s | 2 to 3 s |
+| Small database, SQLite, live, release build | 11 to 12 s | 7 to 8 s | 1 to 2 s |
+| Small database, debug build | 10 to 13 s | 3 to 5 s | 4 to 8 s |
+| Small database, SQLite, live, debug build | 11 to 15 s | 3 to 4 s | 4 to 7 s |
 
-The debug rows ran inside the full test suite, beside other stages; the
-release row once, alone. The delta's scoped verify took 1.7 s (release)
-against 22.8 s for the full one, and 20.1 to 21.1 s against 134.5 to 137.6 s
-(debug). One of the 3 rooms it
+Run alone, an earlier revision's release build took 12 s, 10 s and 18 to
+23 s on the 1.0 GB database. The delta's scoped verify took 1.5 to 4.4 s
+(release) against 14.4 to 30.9 s for the full one, and 19.5 to 42.3 s
+against 121.4 to 266.0 s (debug). One of the 3 rooms it
 entered holds nearly all of the database's notifications: those from before
 the shadow are compared by who is listed at which event, through the by-room
 index a shadow import keeps (a plain import doesn't write it), and only the
@@ -51,7 +59,7 @@ databases were rebuilt):
 
 | Synapse database | Events | Import | Peak memory | `--import-verify-only` |
 |---|---|---|---|---|
-| 1.0 GB, this version | 34,154 | 8.3 to 8.5 s | 348 to 351 MiB | |
+| 1.0 GB, the previous revision | 34,154 | 8.3 to 8.5 s | 348 to 351 MiB | |
 | 2.6 GB (as above) | 303,047 to 303,149 | 85 to 102 s | 2.4 to 2.5 GB | |
 | 4.7 GB, one room of 20,000 members and 800,000 messages, 5,000 rooms | 987,047 | 279 to 370 s | 3.1 GB | 39 s, 1.6 GB |
 | 9.1 GB, one room of 20,000 members and 2,000,000 messages, 11,067 rooms | 2,355,166 | 916 s | 3,374 MiB | 220 s, 4,958 MiB |
