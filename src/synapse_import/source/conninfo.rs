@@ -97,11 +97,9 @@ pub(super) fn parse(conninfo: &str) -> Result<(Config, Tls)> {
 		| false => rebuild_keywords(&pairs),
 	};
 
-	let mut config = config
-		.parse::<Config>()
-		.map_err(|e| {
-			err!("the connection string:cannot read the connection string: {}", Reason(&e))
-		})?;
+	let mut config = config.parse::<Config>().map_err(|e| {
+		err!("the connection string:cannot read the connection string: {}", Reason(&e))
+	})?;
 
 	if unix_sockets_only(&config) {
 		config.ssl_mode(SslMode::Disable);
