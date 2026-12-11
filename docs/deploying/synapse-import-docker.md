@@ -4,87 +4,103 @@ Part of [Migrating from Synapse](migrating-from-synapse.md).
 
 ## Docker
 
-The published images are built with the default feature set, which doesn't
-include `synapse_import`. Only the one-shot import run needs it. Afterwards,
-serve with the normal image of the same Tuwunel version.
+The published images are built with the default features, which don't
+include `synapse_import`. You need it only for the one-time import. After
+that, serve with the normal image of the same Tuwunel version.
 
 Build an image with the feature in one of two ways:
 
-- From the repository's bake files, the default features plus the import:
-  `feat_set=default cargo_features_always=direct_tls,synapse_import
-  cargo_profile=release docker/bake.sh docker`. The resulting tag still
-  says `default`, so retag it. See
+- With the repository's bake files, using the default features plus the
+  import:
+
+  ```text
+  feat_set=default cargo_features_always=direct_tls,synapse_import \
+    cargo_profile=release docker/bake.sh docker
+  ```
+
+  The resulting tag still says `default`, so retag it. See
   [docker/README.md](https://github.com/matrix-construct/tuwunel/tree/main/docker)
   for the builder setup. Don't use `feat_set=all`: it also turns on
   development features (`tokio_console`, `perf_measurements`,
   `jemalloc_prof`).
-- Or build with `cargo build --release --features synapse_import` and copy
-  `target/release/tuwunel` into an image of the build host's distribution.
-  The binary links glibc, libstdc++ and liburing (for `io_uring`), so
-  install `liburing2` in the image too. Use `ENTRYPOINT ["tuwunel"]`, as
-  the published image does.
+- Or run `cargo build --release --features synapse_import` and copy
+  `target/release/tuwunel` into an image based on the build host's
+  distribution. The binary links glibc, libstdc++ and liburing, so install
+  `liburing2` in the image as well. Use `ENTRYPOINT ["tuwunel"]`, like the
+  published image.
 
-Every step runs in the image, with Synapse's data directory mounted where
+Run every step in this image, with Synapse's data directory mounted where
 Synapse's container had it. The Synapse image keeps `homeserver.yaml`, the
-signing key and the media store under `/data`, so `homeserver.yaml`'s paths
-stay valid. First translate the config:
+signing key and the media store under `/data`, so the paths in
+`homeserver.yaml` stay valid.
 
-```text
-docker run --rm -v /srv/synapse:/data:ro -v ./tuwunel:/out <image> \
-  --import-synapse /data/homeserver.yaml --translate-synapse-config /out/tuwunel.toml
-```
+1. Translate the config:
 
-Edit it as [Configuration](synapse-import-config.md) says, and add
-`address = ["0.0.0.0"]`. A Synapse listener without `bind_addresses` listened
-on every interface, but Tuwunel listens on loopback only unless `address` is
-set, and the translation adds a comment saying so. Then import into the
-database volume, on Synapse's Docker network:
+   ```text
+   docker run --rm -v /srv/synapse:/data:ro -v ./tuwunel:/out <image> \
+     --import-synapse /data/homeserver.yaml --translate-synapse-config /out/tuwunel.toml
+   ```
 
-```text
-docker run --rm --network <synapse's network> \
-  -v tuwunel-db:/var/lib/tuwunel -v ./tuwunel/tuwunel.toml:/etc/tuwunel.toml:ro \
-  -v /srv/synapse:/data:ro \
-  -e TUWUNEL_SYNAPSE_DB=postgresql://synapse:<password>@<postgres host>/synapse \
-  <image> -c /etc/tuwunel.toml --import-synapse /data/homeserver.yaml \
-  --import-report /var/lib/tuwunel/report.json --import-verify
-```
+2. Edit it as described in [Configuration](synapse-import-config.md), and
+   add `address = ["0.0.0.0"]`. Tuwunel listens on loopback only unless
+   `address` is set. The translated file has a comment about this when a
+   Synapse listener had no `bind_addresses`.
 
-The import logs `Config parameter "synapse_db" is unknown`: Tuwunel reads
-every `TUWUNEL_*` variable as config too, and this warning is harmless. Where
-the paths in `homeserver.yaml` aren't valid in the container, add
-`--import-synapse /import-paths.yaml` (mounted) with the corrected paths (see
-[Synapse config files](synapse-import-config.md#synapse-config-files)).
+3. Import into the database volume, on Synapse's Docker network:
 
-Serve from the same volume, with the same config, on the published image of
-that Tuwunel version:
+   ```text
+   docker run --rm --network <synapse's network> \
+     -v tuwunel-db:/var/lib/tuwunel -v ./tuwunel/tuwunel.toml:/etc/tuwunel.toml:ro \
+     -v /srv/synapse:/data:ro \
+     -e TUWUNEL_SYNAPSE_DB=postgresql://synapse:<password>@<postgres host>/synapse \
+     <image> -c /etc/tuwunel.toml --import-synapse /data/homeserver.yaml \
+     --import-report /var/lib/tuwunel/report.json --import-verify
+   ```
 
-```text
-docker run -d --network <network> -v tuwunel-db:/var/lib/tuwunel \
-  -v ./tuwunel/tuwunel.toml:/etc/tuwunel.toml:ro -v /srv/synapse:/data:ro \
-  -p 8008:8008 <image> -c /etc/tuwunel.toml
-```
+   Tuwunel also reads every `TUWUNEL_*` variable as config, so the import
+   logs `Config parameter "synapse_db" is unknown`. The warning is
+   harmless, but it becomes an error if you set
+   `error_on_unknown_opts = true`; pass `--synapse-db` instead in that case.
 
-`/data` is still mounted because `signing_key_path` names Synapse's key
-file, which Tuwunel reads on every start. The first start saves the key in
-the database, so after that you can remove `signing_key_path` and the
-mount.
+   If the paths in `homeserver.yaml` aren't valid in the container, mount a
+   file with the corrected paths and add a second
+   `--import-synapse /import-paths.yaml` (see
+   [Synapse config files](synapse-import-config.md#synapse-config-files)).
 
-The test harness runs this recipe end to end against a fixture
-(`fixtures/docker/import-docker.sh` in the migration harness): the import
-from an image built with `--features synapse_import`, serving from an image
-of the same commit without it, and the account, room, media and user-data
-client checks against the served container.
+4. Serve from the same volume and config, with the published image of the
+   same Tuwunel version:
+
+   ```text
+   docker run -d --network <network> -v tuwunel-db:/var/lib/tuwunel \
+     -v ./tuwunel/tuwunel.toml:/etc/tuwunel.toml:ro -v /srv/synapse:/data:ro \
+     -p 8008:8008 <image> -c /etc/tuwunel.toml
+   ```
+
+   `/data` stays mounted because `signing_key_path` points at Synapse's key
+   file, which Tuwunel reads on every start. The first start saves the key
+   in the database. After that you can remove `signing_key_path` and the
+   mount.
+
+This recipe has been tested end to end: import with an image built with
+`synapse_import`, serve with an image of the same version built without it,
+then check accounts, rooms, media and user data from a client.
 
 ## matrix-docker-ansible-deploy
 
-The playbook has no Synapse-to-Tuwunel migration command yet. Its Tuwunel
-docs say switching implementations means starting over. The steps below
-use the playbook's defaults as of its `master` branch in November 2026
-(`roles/custom/matrix-synapse`, `roles/custom/matrix-tuwunel`, the
-`postgres` role): data under `/matrix`, containers `matrix-postgres`,
-`matrix-synapse` and `matrix-tuwunel`, and Synapse reaching Postgres over
-its Unix socket. Check them against your host first (`docker inspect
-matrix-synapse`, `/matrix/synapse/config/homeserver.yaml`).
+The playbook has no Synapse-to-Tuwunel migration of its own. Its Tuwunel
+docs say that switching implementations means starting over. The steps
+below do the migration by hand.
+
+> **Untested on a real playbook host.** The steps follow the playbook's
+> defaults (its `master` branch, November 2026), and have only been
+> rehearsed with the same container flags, mounts and names on a plain
+> Docker host, without Ansible, Traefik or the playbook's templates. Check
+> every path and name against your host first (`docker inspect
+> matrix-synapse`, `/matrix/synapse/config/homeserver.yaml`).
+
+The defaults: data under `/matrix`; containers `matrix-postgres`,
+`matrix-synapse` and `matrix-tuwunel`; Synapse reaches Postgres over its
+Unix socket.
 
 | | Host path | In Synapse's container | In Tuwunel's container |
 |---|---|---|---|
@@ -94,23 +110,29 @@ matrix-synapse`, `/matrix/synapse/config/homeserver.yaml`).
 | Tuwunel config | `/matrix/tuwunel/config` | | `/etc/tuwunel` (read-only) |
 | Tuwunel database | `/matrix/tuwunel/data` | | `/var/lib/tuwunel` |
 
-1. Build the image above. The import only needs it for one run.
+1. Build the image described [above](#docker). You need it for the import
+   only.
 2. Translate the config with Synapse's mounts:
-   `docker run --rm --user <matrix uid>:<gid> -v /matrix/synapse/config:/data:ro
-   -v /tmp/tuwunel-import:/out <image> --import-synapse /data/homeserver.yaml
-   --translate-synapse-config /out/translated.toml`. Carry what it found into
-   the playbook's variables:
-   - `matrix_tuwunel_config_identity_providers` for each identity provider;
+
+   ```text
+   docker run --rm --user <matrix uid>:<gid> -v /matrix/synapse/config:/data:ro \
+     -v /tmp/tuwunel-import:/out <image> --import-synapse /data/homeserver.yaml \
+     --translate-synapse-config /out/translated.toml
+   ```
+
+   Carry the results into the playbook's variables:
+   - `matrix_tuwunel_config_identity_providers` for each identity provider.
    - `matrix_tuwunel_environment_variables_extension` for settings the role
      has no variable for, such as `TUWUNEL_IMPORTED_BCRYPT_PEPPER=<pepper>`,
      `TUWUNEL_TRUSTED_SERVERS=[...]`, and the `bundle_*` settings under
      [Settings that keep Synapse's behaviour](synapse-import-config.md#settings-that-keep-synapses-behaviour).
-   The role's `tuwunel.toml` has no `signing_key_path`. It doesn't need one:
-   the import saves Synapse's key in the database.
+
+   The role's `tuwunel.toml` has no `signing_key_path`, and doesn't need
+   one: the import saves Synapse's key in the database.
 3. Rehearse with `--import-dry-run` against a copy of the database
-   (`pg_dump`), while Synapse still runs.
-4. At cutover, stop `matrix-synapse` (and workers, MAS). Then run the import
-   as a one-shot container with Synapse's mounts and the Tuwunel data
+   (`pg_dump`) while Synapse is still running.
+4. At cutover, stop `matrix-synapse` (and any workers and MAS). Then run the
+   import as a one-time container with Synapse's mounts and the Tuwunel data
    directory:
 
    ```text
@@ -125,13 +147,10 @@ matrix-synapse`, `/matrix/synapse/config/homeserver.yaml`).
      --import-report /var/lib/tuwunel/report.json --import-verify
    ```
 
-   The password is the `password` under `database.args` in Synapse's
-   `homeserver.yaml`. No `--network` is needed: the socket is mounted.
+   The password is `database.args.password` in Synapse's `homeserver.yaml`.
+   No `--network` is needed, because the socket is mounted.
 5. Switch the playbook to Tuwunel (`matrix_homeserver_implementation:
-   tuwunel`) and run it. Its `matrix-tuwunel` container starts on the
+   tuwunel`) and run it. The `matrix-tuwunel` container starts on the
    imported database.
-6. Keep Synapse's data directories and database until you are satisfied.
-
-The migration harness rehearses steps 2 to 5 locally with the units' flags,
-mounts and names (`fixtures/mdad/rehearse.sh`), not a playbook run: Ansible,
-Traefik and the playbook's own templating weren't involved.
+6. Keep Synapse's data directories and database until you are sure you
+   won't [roll back](rolling-back-to-synapse.md).
