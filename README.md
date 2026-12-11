@@ -8,6 +8,49 @@
 [![CI/CD](https://github.com/matrix-construct/tuwunel/actions/workflows/main.yml/badge.svg?branch=main&style=flat%2Dsquare)](https://github.com/matrix-construct/tuwunel/actions/workflows/main.yml)
 [![Copr build status](https://copr.fedorainfracloud.org/coprs/trapacid/tuwunel/package/tuwunel/status_image/last_build.png)](https://copr.fedorainfracloud.org/coprs/trapacid/tuwunel/package/tuwunel/)
 
+> [!NOTE]
+> **This is tuwunel v2.1.0 plus a Synapse importer**, not yet merged upstream
+> ([matrix-construct/tuwunel#2](https://github.com/matrix-construct/tuwunel/issues/2)).
+> It moves a Synapse server (1.100 to 1.164, PostgreSQL or SQLite) into tuwunel
+> in place: same server name and signing key, users, sessions, E2EE keys and
+> backups, rooms with full history, media and appservices. Synapse's database
+> is only read.
+
+### Migrating from Synapse
+
+```sh
+# Build with the importer (the published images leave it out)
+cargo build --release --features synapse_import
+
+# 1. Write a tuwunel config from Synapse's, then fix what it flags
+tuwunel --import-synapse homeserver.yaml --translate-synapse-config tuwunel.toml
+
+# 2. Rehearse while Synapse runs: imports into a throwaway database
+tuwunel -c tuwunel.toml --import-synapse homeserver.yaml \
+  --synapse-db postgresql://synapse@localhost/synapse \
+  --import-dry-run --import-report report.json --import-verify
+
+# 3. Stop Synapse (and workers, MAS), then import for real
+tuwunel -c tuwunel.toml --import-synapse homeserver.yaml \
+  --synapse-db postgresql://synapse@localhost/synapse \
+  --import-report report.json --import-verify --import-verify-report verify.json
+
+# 4. Start tuwunel and point the reverse proxy at it
+```
+
+For SQLite, pass `--synapse-db /path/to/homeserver.db`. For large servers,
+`--import-shadow` while Synapse runs then `--import-delta` at cutover keeps
+downtime short. A stopped import continues with `--import-resume`.
+
+Read the full runbook before a real migration:
+[Migrating from Synapse](docs/deploying/migrating-from-synapse.md), with
+[configuration](docs/deploying/synapse-import-config.md),
+[planning](docs/deploying/synapse-import-planning.md),
+[after the import](docs/deploying/synapse-import-results.md) and
+[rolling back](docs/deploying/rolling-back-to-synapse.md).
+
+---
+
 <!-- ANCHOR: catchphrase -->
 
 ## High Performance Matrix Homeserver in Rust!
