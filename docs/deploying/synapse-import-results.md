@@ -178,6 +178,9 @@ The import report lists each of the following it finds. Most entries are in
   them again, or publish them in the public directory.
 - Admin tasks Synapse hadn't finished, such as room deletions and history
   purges. Run them again in Tuwunel's admin room.
+- Server announcement rooms (experimental in Synapse 1.165 and later). They
+  import as plain rooms: only their members see them, and nothing manages
+  their state.
 
 **Accounts**
 

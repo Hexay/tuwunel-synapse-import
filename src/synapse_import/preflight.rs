@@ -18,10 +18,10 @@ use self::problems::{
 };
 use super::{config::SynapseConfig, mas::Mas, source::Source};
 
-/// Synapse 1.100 through 1.164, the releases this import is tested against
-/// (1.165 shares 1.164's schema 95). Columns added in between are checked by
-/// name (`Source::column_or`), not by this number.
-const SUPPORTED_SCHEMA: RangeInclusive<i32> = 84..=95;
+/// Synapse 1.100 through 1.167, the releases this import is tested against.
+/// Columns added in between are checked by name (`Source::column_or`), not by
+/// this number.
+const SUPPORTED_SCHEMA: RangeInclusive<i32> = 84..=96;
 
 /// Tables that must be empty: work Synapse accepted but hadn't finished.
 const MUST_BE_EMPTY: [(&str, &str); 2] = [

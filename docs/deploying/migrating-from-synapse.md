@@ -23,7 +23,7 @@ This page is the runbook. The details are on these pages:
 
 ## Requirements
 
-- Synapse on database schema 84 to 95. Synapse 1.100 to 1.164 are tested.
+- Synapse on database schema 84 to 96. Synapse 1.100 to 1.167 are tested.
   Upgrade an older Synapse first and let it finish its background updates.
 - Synapse's database on PostgreSQL or SQLite. MAS's database is always
   PostgreSQL. For TLS to PostgreSQL, see

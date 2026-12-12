@@ -87,6 +87,12 @@ const LEFTOVERS: &[(&str, &str, &str)] = &[
 		"WHERE enabled",
 		"per-user experimental features",
 	),
+	(
+		"server_announcement_rooms",
+		"",
+		"server announcement rooms (experimental in Synapse): imported as plain rooms that only \
+		 their members see, and nothing manages their state",
+	),
 ];
 
 /// A backward extremity is an event Synapse lacks that one of its events

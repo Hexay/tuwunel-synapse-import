@@ -11,7 +11,7 @@
 > [!NOTE]
 > **This is tuwunel v2.1.0 plus a Synapse importer**, not yet merged upstream
 > ([matrix-construct/tuwunel#2](https://github.com/matrix-construct/tuwunel/issues/2)).
-> It moves a Synapse server (1.100 to 1.164, PostgreSQL or SQLite) into tuwunel
+> It moves a Synapse server (1.100 to 1.167, PostgreSQL or SQLite) into tuwunel
 > in place: same server name and signing key, users, sessions, E2EE keys and
 > backups, rooms with full history, media and appservices. Synapse's database
 > is only read.
@@ -151,7 +151,7 @@ Tuwunel.
 | conduwuit? | ✅ Yes. This will be supported at a minimum for one year, but likely indefinitely. |
 | A fork of conduwuit? | ✅ Yes. The database migrates in place on first boot. |
 | Conduit? | ✅ Yes. The RocksDB database migrates in place on first boot. |
-| Synapse? | ✅ Yes, 1.100 to 1.164 on PostgreSQL or SQLite, with a build that has the `synapse_import` feature. See [Migrating from Synapse](https://matrix-construct.github.io/tuwunel/deploying/migrating-from-synapse.html). |
+| Synapse? | ✅ Yes, 1.100 to 1.167 on PostgreSQL or SQLite, with a build that has the `synapse_import` feature. See [Migrating from Synapse](https://matrix-construct.github.io/tuwunel/deploying/migrating-from-synapse.html). |
 | Any other Conduit fork? | ❌ No. The migration must be explicitly listed in this table. |
 
 ## Tuwunel<sup>💕</sup>
