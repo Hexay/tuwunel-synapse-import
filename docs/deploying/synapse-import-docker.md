@@ -4,11 +4,25 @@ Part of [Migrating from Synapse](migrating-from-synapse.md).
 
 ## Docker
 
-The published images are built with the default features, which don't
-include `synapse_import`. You need it only for the one-time import. After
-that, serve with the normal image of the same Tuwunel version.
+Use `ghcr.io/hexay/tuwunel-synapse-import:latest` for the import **and** for
+serving afterwards. It is Tuwunel's default build plus `synapse_import`, and a
+drop-in for the official image: same entrypoint, ports and paths.
 
-Build an image with the feature in one of two ways:
+> **Don't serve with the official `jevolk/tuwunel` or
+> `ghcr.io/matrix-construct/tuwunel` image** until the importer is merged
+> upstream. It can't check imported Synapse passwords: existing sessions keep
+> working, but every password login fails until the user resets their
+> password. It also lacks the import's other runtime support, such as the
+> bridge backlog. If you already switched, switch back: passwords work again
+> without a reset, except for users who already reset theirs.
+
+To build the image yourself, from this repository:
+
+```text
+docker build -f docker/Dockerfile.synapse-import -t tuwunel-synapse-import .
+```
+
+Other ways to build it:
 
 - With the repository's bake files, using the default features plus the
   import:
@@ -67,8 +81,7 @@ signing key and the media store under `/data`, so the paths in
    `--import-synapse /import-paths.yaml` (see
    [Synapse config files](synapse-import-config.md#synapse-config-files)).
 
-4. Serve from the same volume and config, with the published image of the
-   same Tuwunel version:
+4. Serve from the same volume and config, with the same image:
 
    ```text
    docker run -d --network <network> -v tuwunel-db:/var/lib/tuwunel \
@@ -81,9 +94,8 @@ signing key and the media store under `/data`, so the paths in
    in the database. After that you can remove `signing_key_path` and the
    mount.
 
-This recipe has been tested end to end: import with an image built with
-`synapse_import`, serve with an image of the same version built without it,
-then check accounts, rooms, media and user data from a client.
+This recipe has been tested end to end with builds of this repository:
+import, serve, then check accounts, rooms, media and user data from a client.
 
 ## matrix-docker-ansible-deploy
 
@@ -110,8 +122,7 @@ Unix socket.
 | Tuwunel config | `/matrix/tuwunel/config` | | `/etc/tuwunel` (read-only) |
 | Tuwunel database | `/matrix/tuwunel/data` | | `/var/lib/tuwunel` |
 
-1. Build the image described [above](#docker). You need it for the import
-   only.
+1. Use the image described [above](#docker), for the import and afterwards.
 2. Translate the config with Synapse's mounts:
 
    ```text
@@ -150,7 +161,12 @@ Unix socket.
    The password is `database.args.password` in Synapse's `homeserver.yaml`.
    No `--network` is needed, because the socket is mounted.
 5. Switch the playbook to Tuwunel (`matrix_homeserver_implementation:
-   tuwunel`) and run it. The `matrix-tuwunel` container starts on the
-   imported database.
+   tuwunel`), point it at this image instead of the official one, and run it:
+
+   ```yaml
+   matrix_tuwunel_container_image: ghcr.io/hexay/tuwunel-synapse-import:latest
+   ```
+
+   The `matrix-tuwunel` container starts on the imported database.
 6. Keep Synapse's data directories and database until you are sure you
    won't [roll back](rolling-back-to-synapse.md).

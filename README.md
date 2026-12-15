@@ -18,9 +18,13 @@
 
 ### Migrating from Synapse
 
+Use this repository's build for the import **and** for serving afterwards:
+the image `ghcr.io/hexay/tuwunel-synapse-import:latest` (a drop-in for the
+official one), or `cargo build --release --features synapse_import`. The
+official tuwunel images can't check imported passwords yet, so password logins
+fail on them until users reset their passwords.
+
 ```sh
-# Build with the importer (the published images leave it out)
-cargo build --release --features synapse_import
 
 # 1. Write a tuwunel config from Synapse's, then fix what it flags
 tuwunel --import-synapse homeserver.yaml --translate-synapse-config tuwunel.toml
@@ -35,7 +39,7 @@ tuwunel -c tuwunel.toml --import-synapse homeserver.yaml \
   --synapse-db postgresql://synapse@localhost/synapse \
   --import-report report.json --import-verify --import-verify-report verify.json
 
-# 4. Start tuwunel and point the reverse proxy at it
+# 4. Start this same build of tuwunel and point the reverse proxy at it
 ```
 
 For SQLite, pass `--synapse-db /path/to/homeserver.db`. For large servers,

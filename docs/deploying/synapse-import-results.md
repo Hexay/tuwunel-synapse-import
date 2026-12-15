@@ -291,6 +291,14 @@ Synapse deleted since the shadow are gone.
   decrypt after. A new login restores keys from the backup, as on Synapse.
 - *Do I have to log in again?* No, unless your session used a refresh token
   and the server is later rolled back to Synapse.
+- *Can I log in with my old password?* Yes, with your username. Tuwunel
+  doesn't support logging in with an email address.
+
+If password logins fail while existing sessions keep working, the server is
+running an official Tuwunel image, which can't check imported passwords yet.
+Serve with this repository's build instead (see
+[Docker](synapse-import-docker.md#docker)). Passwords then work again,
+except for users who already reset theirs.
 
 ## Differences clients may notice
 

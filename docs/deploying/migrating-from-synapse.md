@@ -28,11 +28,13 @@ This page is the runbook. The details are on these pages:
 - Synapse's database on PostgreSQL or SQLite. MAS's database is always
   PostgreSQL. For TLS to PostgreSQL, see
   [Configuration](synapse-import-config.md#postgresql-tls).
-- A Tuwunel built with the `synapse_import` feature. The published images
-  don't include it. Build with `cargo build --release --features
-  synapse_import`, or build a custom image (see
-  [Docker](synapse-import-docker.md#docker)). Only the import needs the
-  feature; afterwards, serve with any build of the same version.
+- Tuwunel from this repository, for the import and for serving afterwards:
+  the image `ghcr.io/hexay/tuwunel-synapse-import` (see
+  [Docker](synapse-import-docker.md#docker)), or `cargo build --release
+  --features synapse_import`. Serving needs a build of this repository, with
+  or without the feature. The official Tuwunel images can't check imported
+  passwords until the importer is merged upstream: password logins fail
+  while existing sessions keep working.
 - Direct access to Synapse's database. A hosted Synapse without it can't use
   this import. For that case,
   [synapse-tuwunel-migration](https://github.com/underhax/synapse-tuwunel-migration)
