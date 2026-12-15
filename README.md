@@ -24,6 +24,18 @@ official one), or `cargo build --release --features synapse_import`. The
 official tuwunel images can't check imported passwords yet, so password logins
 fail on them until users reset their passwords.
 
+Already running tuwunel? Change only the image:
+
+| Setup | Line |
+|---|---|
+| Docker Compose | `image: ghcr.io/hexay/tuwunel-synapse-import:latest` |
+| Podman Quadlet | `Image=ghcr.io/hexay/tuwunel-synapse-import:latest` |
+| matrix-docker-ansible-deploy | `matrix_tuwunel_container_image: ghcr.io/hexay/tuwunel-synapse-import:latest` |
+
+Pin a release tag such as `:v2.1.0-synapse.1` instead of `:latest` to stay on
+one version. Without Docker, use the binary attached to each
+[release](https://github.com/Hexay/tuwunel-synapse-import/releases).
+
 ```sh
 
 # 1. Write a tuwunel config from Synapse's, then fix what it flags
