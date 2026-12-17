@@ -166,8 +166,11 @@ The import report lists each of the following it finds. Most entries are in
   would treat them as accepted.
 - Thread replies whose root isn't in the room's imported history, because
   Synapse purged, rejected or soft-failed it, holds only an outlier of it, or
-  it is in another room. Each is imported as a plain message, one line each,
-  counted in `orphan_thread_replies`.
+  it is in another room, and replies to a root that can't start a thread (a
+  state event, or an event that relates to another). Each is imported as a
+  plain message, one line each, counted in `orphan_thread_replies`, also when
+  an earlier run that failed appended it and `--import-resume` finished the
+  room.
 - Events imported without one of their effects because of their own data,
   one line each (`imported without one of its effects`): for example a
   redaction Tuwunel refuses to apply (see

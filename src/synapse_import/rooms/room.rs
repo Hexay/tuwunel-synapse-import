@@ -97,7 +97,7 @@ pub(super) async fn import(
 		));
 	}
 
-	relations::relate_late(services, source, room_id, orphans, report).await?;
+	relations::relate_late(services, source, room_id, since, orphans, report).await?;
 
 	// After current state, so the room's power levels decide who could redact.
 	redactions::apply_late(services, source, room_id, shortroomid, &state_lock, report).await
@@ -189,9 +189,12 @@ async fn append_timeline(
 			.await
 			.map_err(at)?;
 
-		orphans.note(room_id, event_id, degraded, report);
+		let orphaned = orphans.note(room_id, event_id, degraded, report);
 		record(pdu_id);
 		gaps::mark(services, report, &pdu, &pdu_id, gap);
+		if orphaned {
+			failpoint::reached("orphan_reply", orphans.len()).await;
+		}
 
 		Report::count(&mut report.events);
 		Report::count(&mut appended);

@@ -116,20 +116,24 @@ pub fn exec_if_requested(server: &Arc<Server>, runtime: &Runtime, args: &Args) -
 		Ok::<_, Error>((verified.transpose()?, assessed.transpose()?))
 	});
 
-	// Before anything else can fail: a failed import's report says how far it got.
-	if let (Some(report), Some(path)) = (&report, &args.import_report) {
-		match report.write_json(path) {
-			| Err(e) if outcome.is_err() => error!("{e}"),
-			| written => written?,
-		}
-	}
+	// Both before anything can fail: a failed import's report says how far it
+	// got, and a dry run's database is removed whatever else failed.
+	let written = match (&report, &args.import_report) {
+		| (Some(report), Some(path)) => report.write_json(path),
+		| _ => Ok(()),
+	};
 
 	let removed = match args.import_dry_run {
 		| true => remove_dry_run_database(database_path),
 		| false => Ok(()),
 	};
 
+	if let (Err(e), Err(_)) = (&written, &outcome) {
+		error!("{e}");
+	}
+
 	let (verification, rollback) = outcome?;
+	written?;
 	removed?;
 	if let (Some(rollback), Some(path)) = (&rollback, rollback_report) {
 		rollback.write(path)?;

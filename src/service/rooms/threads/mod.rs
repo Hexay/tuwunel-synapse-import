@@ -244,16 +244,14 @@ impl Service {
 			.timeline
 			.get_pdu_id(root_event_id)
 			.await
-			.map_err(|e| {
-				err!(Request(InvalidParam("Invalid event_id in thread message: {e:?}")))
-			})?;
+			.map_err(|e| missing_root(e, "Invalid event_id in thread message"))?;
 
 		let root_pdu = self
 			.services
 			.timeline
 			.get_pdu_from_id(&root_id)
 			.await
-			.map_err(|e| err!(Request(InvalidParam("Thread root not found: {e:?}"))))?;
+			.map_err(|e| missing_root(e, "Thread root not found"))?;
 
 		if root_pdu.room_id() != event.room_id() || !may_root_thread(&root_pdu) {
 			return Ok(());
@@ -264,7 +262,7 @@ impl Service {
 			.timeline
 			.get_pdu_json_from_id(&root_id)
 			.await
-			.map_err(|e| err!(Request(InvalidParam("Thread root pdu not found: {e:?}"))))?;
+			.map_err(|e| missing_root(e, "Thread root pdu not found"))?;
 
 		let sender = event.sender();
 		let participants = self.db.threadid_userids.get(&root_id).await;
@@ -988,6 +986,16 @@ fn unreadable_only(error: Error) -> Result {
 		.is_transient_io()
 		.then_some(error)
 		.map_or(Ok(()), Err)
+}
+
+/// A thread root that isn't stored refuses the reply as invalid; any other
+/// failure, a storage one included, stays what it is.
+fn missing_root(error: Error, what: &str) -> Error {
+	match error {
+		| Error::Io(_) => error,
+		| error if error.is_not_found() => err!(Request(InvalidParam("{what}: {error:?}"))),
+		| error => error,
+	}
 }
 
 /// Whether an event may root a thread (MSC3440).

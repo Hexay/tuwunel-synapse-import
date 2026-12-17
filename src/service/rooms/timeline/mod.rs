@@ -62,7 +62,7 @@ pub(crate) use self::{
 	redact::Restoration,
 };
 pub use self::{
-	append::imported::Degraded,
+	append::imported::{Degraded, RootGap},
 	backfill::Backfilled,
 	build::Collision,
 	gap::{GapReservation, ImportGap},

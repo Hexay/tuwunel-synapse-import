@@ -20,6 +20,7 @@ use super::super::super::tests::invite;
 use crate::{Services, test_utils::fixture};
 
 mod degraded;
+mod roots;
 
 fn creator() -> &'static UserId { user_id!("@creator:localhost") }
 

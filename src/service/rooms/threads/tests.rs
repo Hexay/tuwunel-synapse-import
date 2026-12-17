@@ -1,9 +1,13 @@
-use ruma::{CanonicalJsonObject, events::AnySyncMessageLikeEvent, serde::Raw};
+use std::io;
+
+use ruma::{
+	CanonicalJsonObject, api::error::ErrorKind, events::AnySyncMessageLikeEvent, serde::Raw,
+};
 use serde_json::json;
-use tuwunel_core::utils::u64_from_u8;
+use tuwunel_core::{Error, err, utils::u64_from_u8};
 use tuwunel_matrix::pdu::{PduCount, PduId, RawPduId};
 
-use super::summary::update_thread_bundle_raw;
+use super::{missing_root, summary::update_thread_bundle_raw};
 
 mod append;
 mod redact;
@@ -114,4 +118,14 @@ fn thread_bundle_update_repairs_fields_without_clearing_siblings() {
 	assert_eq!(thread["current_user_participated"], true);
 	assert_eq!(thread["latest_event"]["event_id"], "$latest:example.com");
 	assert_eq!(thread["org.example.extra"], json!({ "kept": true }));
+}
+
+#[test]
+fn only_a_missing_root_refuses_the_reply() {
+	let missing = missing_root(err!(Request(NotFound("Not found in database"))), "root");
+	assert_eq!(missing.kind(), ErrorKind::InvalidParam, "{missing:?}");
+
+	let storage = Error::Io(io::Error::other("Corruption: block checksum mismatch"));
+	let storage = missing_root(storage, "root");
+	assert!(matches!(storage, Error::Io(_)), "a storage failure stays one: {storage:?}");
 }

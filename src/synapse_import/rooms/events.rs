@@ -237,7 +237,7 @@ async fn placements(
 }
 
 /// The room, then the rows' positions.
-fn room_params<'a>(room_id: &'a &'a str, positions: &'a [i64]) -> Vec<&'a dyn Param> {
+pub(super) fn room_params<'a>(room_id: &'a &'a str, positions: &'a [i64]) -> Vec<&'a dyn Param> {
 	let mut params: Vec<&dyn Param> = vec![room_id];
 	for position in positions {
 		params.push(position);

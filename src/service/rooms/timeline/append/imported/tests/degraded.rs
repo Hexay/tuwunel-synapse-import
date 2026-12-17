@@ -185,7 +185,7 @@ async fn a_late_target_gets_its_earlier_relations() -> Result {
 	Ok(())
 }
 
-async fn imported(services: &Services, event: Value) -> Result<Degraded> {
+pub(super) async fn imported(services: &Services, event: Value) -> Result<Degraded> {
 	let pdu: PduEvent = from_value(event.clone())?;
 	let state_lock = services.state.mutex.lock(&pdu.room_id).await;
 	let (_, degraded) = services

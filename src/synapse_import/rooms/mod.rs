@@ -118,8 +118,8 @@ pub(super) async fn import(
 
 	if report.orphan_thread_replies > 0 {
 		report.skip(format!(
-			"{} thread replies whose root Synapse no longer has, or never imported, were \
-			 imported as plain messages",
+			"{} thread replies whose root isn't in their room's imported timeline, or roots no \
+			 thread, were imported as plain messages",
 			report.orphan_thread_replies
 		));
 	}

@@ -57,20 +57,27 @@ async fn relations_are_the_rooms_valid_relations() {
 		   ('$other', '$root', 'm.thread');",
 	);
 
-	let found = relations(&db.source().await, room_id!("!r:x"))
+	let found = relations(&db.source().await, room_id!("!r:x"), None)
 		.await
 		.expect("the query runs");
 
 	let mut found: Vec<_> = found
 		.iter()
-		.map(|(child, parent, rel_type)| (child.as_str(), parent.as_str(), rel_type.to_string()))
+		.map(|related| {
+			(
+				related.child.as_str(),
+				related.parent.as_str(),
+				related.rel_type.to_string(),
+				related.in_window,
+			)
+		})
 		.collect();
 
 	found.sort();
 
 	assert_eq!(found, [
-		("$edit", "$reply", "m.replace".to_owned()),
-		("$reply", "$purged", "m.thread".to_owned())
+		("$edit", "$reply", "m.replace".to_owned(), true),
+		("$reply", "$purged", "m.thread".to_owned(), true)
 	]);
 }
 

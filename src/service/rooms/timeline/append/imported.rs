@@ -18,6 +18,9 @@ use super::super::RoomMutexGuard;
 
 #[cfg(test)]
 mod tests;
+mod thread_reply;
+
+pub use self::thread_reply::RootGap;
 
 /// Whether an appended event is new here, or history imported from another
 /// server whose notifications, deliveries and commands already happened there.
@@ -31,8 +34,8 @@ pub(super) enum Delivery {
 /// for the importer to report. A live append fails instead.
 #[derive(Debug, Default)]
 pub struct Degraded {
-	/// The thread root it replies to, which wasn't in the timeline, so it was
-	/// appended as a plain message.
+	/// The thread root it replies to, which couldn't hold its thread
+	/// ([`RootGap`]), so it was appended as a plain message.
 	pub orphaned_from: Option<OwnedEventId>,
 
 	/// Effects not applied, or applied in part, each with why.
@@ -122,32 +125,6 @@ pub async fn append_imported_pdu<'a>(
 ) -> Result<(RawPduId, Degraded)> {
 	self.append_pdu_as(pdu, pdu_json, iter::empty(), None, state_lock, Delivery::Imported)
 		.await
-}
-
-/// Records a thread reply as `add_to_thread` does. An imported reply whose
-/// root isn't in the timeline stays a plain message, its root noted in
-/// `degraded` for [`Self::relate_late_children`].
-#[implement(super::super::Service)]
-pub(super) async fn add_thread_reply(
-	&self,
-	root: &EventId,
-	pdu_id: RawPduId,
-	pdu: &PduEvent,
-	delivery: Delivery,
-	degraded: &mut Degraded,
-) -> Result {
-	if !delivery.is_live() && self.get_pdu_id(root).await.is_not_found() {
-		degraded.orphaned_from = Some(root.to_owned());
-		return Ok(());
-	}
-
-	let added = self
-		.services
-		.threads
-		.add_to_thread(root, pdu_id, pdu)
-		.await;
-
-	delivery.tolerate(added, degraded)
 }
 
 /// Relates imported events appended before the event they relate to, once
