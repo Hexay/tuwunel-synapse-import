@@ -221,9 +221,9 @@ fn event(
 		"hashes": { "sha256": "hash" },
 		"prev_events": [],
 		"auth_events": [],
-		"content": content,
 	});
 
+	event["content"] = content;
 	if let Some(state_key) = state_key {
 		event["state_key"] = json!(state_key);
 	}

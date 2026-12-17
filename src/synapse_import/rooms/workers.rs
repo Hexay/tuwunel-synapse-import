@@ -108,7 +108,7 @@ async fn worker(
 	let mut report = Report::default();
 	while let Some(room) = next(queue) {
 		let import = import_room(services, source, &room, total, erased, &mut report);
-		let imported = named(&room.room_id, import).await;
+		let imported = Box::pin(named(&room.room_id, import)).await;
 		if imported.is_err() {
 			lock(queue).clear();
 			return (report, imported);
