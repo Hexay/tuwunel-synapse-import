@@ -9,8 +9,8 @@ use super::{
 	events::{imported, older_than, soft_failed},
 	out_of_band::stripped_state,
 	redactions::redacted_on_append,
-	room_version,
 	relations::relations,
+	room_version,
 };
 
 #[tokio::test]

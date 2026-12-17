@@ -1,7 +1,5 @@
 use futures::StreamExt;
-use ruma::{
-	EventId, RoomId, api::Direction, event_id, events::relation::RelationType, room_id,
-};
+use ruma::{EventId, RoomId, api::Direction, event_id, events::relation::RelationType, room_id};
 use serde_json::{Value, from_value, json, to_value};
 use tuwunel_core::{Result, config::Figment};
 use tuwunel_matrix::{
@@ -146,7 +144,8 @@ async fn a_late_target_gets_its_earlier_relations() -> Result {
 	});
 	imported(services, event(room, "edit", "m.room.message", None, edit)).await?;
 
-	let reaction = json!({ "m.relates_to": { "rel_type": "m.annotation", "event_id": target, "key": "x" } });
+	let reaction =
+		json!({ "m.relates_to": { "rel_type": "m.annotation", "event_id": target, "key": "x" } });
 	imported(services, event(room, "reaction", "m.reaction", None, reaction)).await?;
 
 	let reference = json!({
@@ -178,7 +177,10 @@ async fn a_late_target_gets_its_earlier_relations() -> Result {
 		.await;
 
 	let bundled = to_value(bundled)?;
-	assert_eq!(bundled["unsigned"]["m.relations"]["m.replace"]["event_id"], json!("$edit:localhost"));
+	assert_eq!(
+		bundled["unsigned"]["m.relations"]["m.replace"]["event_id"],
+		json!("$edit:localhost")
+	);
 
 	Ok(())
 }

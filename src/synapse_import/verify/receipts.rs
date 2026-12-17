@@ -102,7 +102,9 @@ pub(super) async fn verify(ctx: &mut Ctx<'_>) -> Result {
 async fn private_target(ctx: &Ctx<'_>, event_id: &str) -> Result {
 	let event_id = <&EventId>::try_from(event_id).map_err(|e| err!("{e}"))?;
 
-	event_count(ctx.services, event_id).await.map(drop)
+	event_count(ctx.services, event_id)
+		.await
+		.map(drop)
 }
 
 async fn public_receipts(ctx: &Ctx<'_>, room_id: &RoomId) -> BTreeSet<Receipt> {

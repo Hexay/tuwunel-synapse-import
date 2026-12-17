@@ -200,13 +200,7 @@ where
 				let PduId { shortroomid, count } = child_id.into();
 				self.services
 					.pdu_metadata
-					.add_typed_relation(
-						shortroomid,
-						count,
-						parent,
-						&pdu,
-						rel_type.clone(),
-					)
+					.add_typed_relation(shortroomid, count, parent, &pdu, rel_type.clone())
 					.await;
 			},
 			| _ => {},
