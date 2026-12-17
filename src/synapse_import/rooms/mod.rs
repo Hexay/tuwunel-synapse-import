@@ -2,6 +2,7 @@
 //! which rooms users forgot.
 
 mod backfill;
+mod current;
 mod event_state;
 mod events;
 mod forgotten;
@@ -13,6 +14,7 @@ mod room;
 mod state;
 #[cfg(test)]
 mod tests;
+mod threads;
 mod workers;
 
 use std::collections::HashSet;
@@ -111,7 +113,18 @@ pub(super) async fn import(
 		}
 	}
 
-	workers::import(services, source, pending, total, room_workers, &erased, report).await?;
+	let imported =
+		workers::import(services, source, pending, total, room_workers, &erased, report).await;
+
+	if report.orphan_thread_replies > 0 {
+		report.skip(format!(
+			"{} thread replies whose root Synapse no longer has, or never imported, were \
+			 imported as plain messages",
+			report.orphan_thread_replies
+		));
+	}
+
+	imported?;
 	out_of_band::import(services, source, report).await?;
 	import_aliases(services, source, report).await?;
 	forgotten::import(services, source, report).await

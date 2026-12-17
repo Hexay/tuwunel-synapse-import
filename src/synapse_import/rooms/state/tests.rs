@@ -60,6 +60,18 @@ fn state_of_a_missing_ancestor_is_an_error() {
 }
 
 #[test]
+fn a_parent_cycle_is_an_error() {
+	let mut groups = state_groups([
+		(1, Some(3), vec![(1, 10)]),
+		(2, Some(1), vec![(2, 20)]),
+		(3, Some(2), vec![(2, 21)]),
+	]);
+
+	let error = groups.state(3).unwrap_err();
+	assert!(error.to_string().contains("cycle"), "{error}");
+}
+
+#[test]
 fn build_starts_from_a_cached_ancestor() {
 	let mut groups = state_groups([(2, Some(1), vec![]), (3, Some(2), vec![(2, 21)])]);
 	groups.cache.insert(2, state(&[(3, 30)]));

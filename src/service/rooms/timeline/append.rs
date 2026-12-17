@@ -14,10 +14,7 @@ use ruma::{
 		TimelineEventType,
 		receipt::ReceiptThread,
 		relation::RelationType,
-		room::{
-			encrypted::Relation,
-			member::{MembershipState, RoomMemberEventContent},
-		},
+		room::{encrypted::Relation, member::MembershipState},
 	},
 };
 use tuwunel_core::{
@@ -34,6 +31,7 @@ use tuwunel_matrix::{
 	pdu::{PduCount, PduEvent, PduId, RawPduId},
 };
 
+pub use self::imported::Degraded;
 use self::imported::Delivery;
 use super::{ExtractBody, ExtractRelatesTo, ExtractRelatesToEventId, RoomMutexGuard, bias_count};
 use crate::{
@@ -179,6 +177,7 @@ where
 {
 	self.append_pdu_as(pdu, pdu_json, leafs, shortstatehash, state_lock, Delivery::Live)
 		.await
+		.map(|(pdu_id, _)| pdu_id)
 }
 
 #[implement(super::Service)]
@@ -190,7 +189,7 @@ async fn append_pdu_as<'a, Leafs>(
 	shortstatehash: Option<ShortStateHash>,
 	state_lock: &'a RoomMutexGuard,
 	delivery: Delivery,
-) -> Result<RawPduId>
+) -> Result<(RawPduId, Degraded)>
 where
 	Leafs: Iterator<Item = &'a EventId> + Send + 'a,
 {
@@ -303,7 +302,7 @@ where
 	}
 
 	drop(next_count);
-	let adopts = effects?;
+	let (adopts, degraded) = effects?;
 
 	// Its walk reads every relation row of the root, so it waits until the
 	// redaction's count has retired.
@@ -325,7 +324,7 @@ where
 			.ok();
 	}
 
-	Ok(pdu_id)
+	Ok((pdu_id, degraded))
 }
 
 /// Installs a prepared room state snapshot and reports whether it replaced
@@ -503,18 +502,29 @@ async fn append_pdu_effects(
 		delivery,
 	}: Appended<'_>,
 	state_lock: &RoomMutexGuard,
-) -> Result<Option<OwnedEventId>> {
+) -> Result<(Option<OwnedEventId>, Degraded)> {
+	let mut degraded = Degraded::default();
 	let adopts = self
 		.append_redaction_effects(pdu, shortroomid, state_lock)
-		.await?;
+		.await;
+
+	let adopts = delivery.tolerate(adopts, &mut degraded)?;
 
 	match *pdu.kind() {
-		| TimelineEventType::RoomMember =>
-			self.append_member_effects(pdu, replaced_join, count, delivery)
-				.await?,
-		| TimelineEventType::RoomMessage =>
-			self.append_message_effects(&pdu_id, pdu, shortroomid, delivery)
-				.await?,
+		| TimelineEventType::RoomMember => {
+			let effects = self
+				.append_member_effects(pdu, replaced_join, count, delivery, &mut degraded)
+				.await;
+
+			delivery.tolerate(effects, &mut degraded)?;
+		},
+		| TimelineEventType::RoomMessage => {
+			let effects = self
+				.append_message_effects(&pdu_id, pdu, shortroomid, delivery)
+				.await;
+
+			delivery.tolerate(effects, &mut degraded)?;
+		},
 		| TimelineEventType::RoomTopic =>
 			if let Some(topic) = pdu.get_content().ok().and_then(plain_text_topic) {
 				self.services
@@ -546,9 +556,7 @@ async fn append_pdu_effects(
 				}
 			},
 			| Relation::Thread(thread) => {
-				self.services
-					.threads
-					.add_to_thread(&thread.event_id, pdu_id, pdu)
+				self.add_thread_reply(&thread.event_id, pdu_id, pdu, delivery, &mut degraded)
 					.await?;
 			},
 			| Relation::Replacement(replacement) => {
@@ -579,7 +587,7 @@ async fn append_pdu_effects(
 		}
 	}
 
-	Ok(adopts)
+	Ok((adopts, degraded))
 }
 
 /// Applies a redaction event to the event it redacts, when its sender may.
@@ -635,13 +643,18 @@ async fn append_member_effects(
 	replaced_join: Option<PduCount>,
 	count: PduCount,
 	delivery: Delivery,
+	degraded: &mut Degraded,
 ) -> Result {
 	let Some(state_key) = pdu.state_key() else {
 		return Ok(());
 	};
 
-	let user_id = UserId::parse(state_key).expect("This state_key was previously validated");
-	let content: RoomMemberEventContent = pdu.get_content()?;
+	// Not validated for every origin: Synapse accepts user IDs ruma refuses.
+	let user_id = UserId::parse(state_key).map_err(|e| {
+		err!(Request(InvalidParam("Member state_key {state_key:?} is not a user ID: {e}")))
+	})?;
+
+	let content = delivery.member_content(pdu, degraded)?;
 	let is_invite = content.membership == MembershipState::Invite;
 	let is_direct = content.is_direct;
 

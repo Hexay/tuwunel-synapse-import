@@ -10,6 +10,7 @@ use super::{
 	out_of_band::stripped_state,
 	redactions::redacted_on_append,
 	room_version,
+	threads::thread_replies,
 };
 
 #[tokio::test]
@@ -41,6 +42,31 @@ async fn only_events_from_before_the_shadow_are_older_than_the_room() {
 		["$deoutliered", "$backfilled"],
 		"a live event below the depth is appended, not prepended"
 	);
+}
+
+#[tokio::test]
+async fn thread_replies_are_the_rooms_valid_thread_relations() {
+	let db = TempDb::new(
+		"threads",
+		"CREATE TABLE events (event_id TEXT, room_id TEXT);
+		 CREATE TABLE event_relations (event_id TEXT, relates_to_id TEXT, relation_type TEXT);
+		 INSERT INTO events VALUES ('$reply', '!r:x'), ('$edit', '!r:x'), ('$bad', '!r:x'),
+		   ('$other', '!o:x');
+		 INSERT INTO event_relations VALUES ('$reply', '$purged', 'm.thread'),
+		   ('$edit', '$reply', 'm.replace'), ('$bad', 'no sigil', 'm.thread'),
+		   ('$other', '$root', 'm.thread');",
+	);
+
+	let replies = thread_replies(&db.source().await, room_id!("!r:x"))
+		.await
+		.expect("the query runs");
+
+	let replies: Vec<_> = replies
+		.iter()
+		.map(|(reply, root)| (reply.as_str(), root.as_str()))
+		.collect();
+
+	assert_eq!(replies, [("$reply", "$purged")]);
 }
 
 #[test]

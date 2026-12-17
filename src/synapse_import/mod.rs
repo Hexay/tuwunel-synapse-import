@@ -61,6 +61,7 @@ mod identity;
 mod import;
 mod inbox;
 mod leftovers;
+mod markers;
 mod mas;
 mod media;
 mod notifications;
@@ -91,19 +92,18 @@ use std::path::PathBuf;
 use tuwunel_core::{Err, Result, info};
 use tuwunel_service::Services;
 
-use self::{config::SynapseConfig, mas::Mas, source::Source};
+use self::{
+	config::SynapseConfig,
+	markers::{FINISHED_MARKER, INDEXED_MARKER, STARTED_MARKER, marker_present, stamp},
+	mas::Mas,
+	source::Source,
+};
 pub use self::{
 	import::{DEFAULT_ROOM_WORKERS, Import},
+	markers::unfinished,
 	private_file::write_private,
 	report::Report,
 };
-
-const STARTED_MARKER: &str = "synapse_import";
-const FINISHED_MARKER: &str = "synapse_import_finished";
-/// The notification list is indexed by room (`pusher::index_notifications`):
-/// from the start of a new shadow import, or by a later shadow run or delta
-/// over an older binary's. A plain import never writes it.
-const INDEXED_MARKER: &str = "synapse_import_notifications_indexed";
 
 /// Runs a phase unless an earlier run already stamped it done.
 macro_rules! phase {
@@ -118,13 +118,50 @@ macro_rules! phase {
 }
 
 /// Imports a stopped Synapse server into this server's new database.
-pub async fn import(services: &Services, import: &Import) -> Result<Report> {
+///
+/// The report comes back whether or not the import finished: a failed one is
+/// marked incomplete, with the error and what was counted until then.
+pub async fn import(services: &Services, import: &Import) -> (Report, Result) {
+	let mut report = Report {
+		dry_run: import.dry_run,
+		shadow: import.shadow,
+		delta: import.delta,
+		..Report::default()
+	};
+
+	let result = run(services, import, &mut report).await;
+	if let Err(e) = &result {
+		report.incomplete = true;
+		report.error = Some(e.to_string());
+	}
+
+	(report, result)
+}
+
+async fn run(services: &Services, import: &Import, report: &mut Report) -> Result {
 	let config = SynapseConfig::read(&import.synapse_config)?;
 	let source = Source::synapse(&import.synapse_db, import.synapse_state_db.as_deref()).await?;
 	if import.media_only {
-		return presync::media(services, &config, &source).await;
+		*report = presync::media(services, &config, &source).await?;
+		return Ok(());
 	}
 
+	let imported = Box::pin(phases(services, import, &config, &source, report)).await;
+	report.skipped.extend(source.take_malformed());
+	if imported.is_ok() {
+		report.log();
+	}
+
+	imported
+}
+
+async fn phases(
+	services: &Services,
+	import: &Import,
+	config: &SynapseConfig,
+	source: &Source,
+	r: &mut Report,
+) -> Result {
 	let mas = Mas::connect(import).await?;
 	let mas = mas.as_ref();
 	if marker_present(services, FINISHED_MARKER) {
@@ -132,7 +169,7 @@ pub async fn import(services: &Services, import: &Import) -> Result<Report> {
 	}
 
 	shadow::check_mode(services, import)?;
-	shadow::check_source(&source, import).await?;
+	shadow::check_source(source, import).await?;
 	let resuming = marker_present(services, STARTED_MARKER);
 	if resuming && !import.resume && !import.delta {
 		return Err!(
@@ -143,100 +180,86 @@ pub async fn import(services: &Services, import: &Import) -> Result<Report> {
 
 	// A shadow reads a live Synapse, from one consistent snapshot as a dry run does; not SQLite's.
 	let live_ok = import.dry_run || import.shadow;
-	let mut warnings =
-		preflight::check(services, &config, &source, mas, resuming, live_ok).await?;
-	warnings.extend(old_keys::scan_or_reuse(services, &source, &config, import.delta).await?);
+	r.resumed = resuming && !import.delta;
+	r.warnings = preflight::check(services, config, source, mas, resuming, live_ok).await?;
+	r.warnings
+		.extend(old_keys::scan_or_reuse(services, source, config, import.delta).await?);
 	stamp(services, STARTED_MARKER);
 	if !resuming && import.shadow {
 		stamp(services, INDEXED_MARKER);
 	}
 
-	let mut report = Report {
-		dry_run: import.dry_run,
-		resumed: resuming && !import.delta,
-		shadow: import.shadow,
-		delta: import.delta,
-		warnings,
-		..Report::default()
-	};
-	let r = &mut report;
-
 	if import.shadow {
-		shadow::record(services, &source).await?;
+		shadow::record(services, source).await?;
 		presync::mark(services);
 	}
 
 	let window = match import.delta {
-		| true => Some(shadow::prepare(services, &source, r).await?),
+		| true => Some(shadow::prepare(services, source, r).await?),
 		| false => None,
 	};
 
 	phase!(
 		services,
 		"synapse_import_identity",
-		identity::import(services, &config, &source, r)
+		identity::import(services, config, source, r)
 	);
 	phase!(
 		services,
 		"synapse_import_accounts",
-		accounts::import(services, &config, &source, mas, r)
+		accounts::import(services, config, source, mas, r)
 	);
 	phase!(
 		services,
 		"synapse_import_threepids",
-		threepids::import(services, &source, mas, r)
+		threepids::import(services, source, mas, r)
 	);
-	phase!(services, "synapse_import_sso", sso::import(services, &config, &source, mas, r));
+	phase!(services, "synapse_import_sso", sso::import(services, config, source, mas, r));
 	if let Some(mas) = mas {
 		phase!(services, "synapse_import_oauth_clients", mas::clients::import(services, mas, r));
 	}
-	phase!(
-		services,
-		"synapse_import_appservices",
-		appservices::import(services, &config, r)
-	);
-	phase!(services, "synapse_import_sessions", sessions::import(services, &source, mas, r));
-	phase!(services, "synapse_import_crypto", crypto::import(services, &source, r));
-	phase!(services, "synapse_import_backups", backups::import(services, &source, r));
-	phase!(services, "synapse_import_inbox", inbox::import(services, &source, r));
+	phase!(services, "synapse_import_appservices", appservices::import(services, config, r));
+	phase!(services, "synapse_import_sessions", sessions::import(services, source, mas, r));
+	phase!(services, "synapse_import_crypto", crypto::import(services, source, r));
+	phase!(services, "synapse_import_backups", backups::import(services, source, r));
+	phase!(services, "synapse_import_inbox", inbox::import(services, source, r));
 	phase!(
 		services,
 		"synapse_import_rooms",
-		rooms::import(services, &source, import.room_workers, window.as_ref(), r)
+		rooms::import(services, source, import.room_workers, window.as_ref(), r)
 	);
-	phase!(services, "synapse_import_receipts", receipts::import(services, &source, r));
+	phase!(services, "synapse_import_receipts", receipts::import(services, source, r));
 	phase!(
 		services,
 		"synapse_import_notifications",
-		notifications::import(services, &source, r)
+		notifications::import(services, source, r)
 	);
 	phase!(
 		services,
 		"synapse_import_media",
-		media::import(services, &source, &config.media_store_path, import.dry_run, r)
+		media::import(services, source, &config.media_store_path, import.dry_run, r)
 	);
 	phase!(
 		services,
 		"synapse_import_remote_media",
-		remote_media::import(services, &source, &config.media_store_path, import.dry_run, r)
+		remote_media::import(services, source, &config.media_store_path, import.dry_run, r)
 	);
-	phase!(services, "synapse_import_userdata", userdata::import(services, &source, r));
-	phase!(services, "synapse_import_presence", presence::import(services, &source, r));
+	phase!(services, "synapse_import_userdata", userdata::import(services, source, r));
+	phase!(services, "synapse_import_presence", presence::import(services, source, r));
 	phase!(services, "synapse_import_device_lists", device_lists::import(services));
-	phase!(services, "synapse_import_outbox", outbox::import(services, &source, r));
-	phase!(services, "synapse_import_push_rules", push_rules::import(services, &source, r));
-	phase!(services, "synapse_import_admin", admin::import(services, &config, &source, r));
+	phase!(services, "synapse_import_outbox", outbox::import(services, source, r));
+	phase!(services, "synapse_import_push_rules", push_rules::import(services, source, r));
+	phase!(services, "synapse_import_admin", admin::import(services, config, source, r));
 	phase!(
 		services,
 		"synapse_import_delayed_events",
-		delayed_events::import(services, &source, r)
+		delayed_events::import(services, source, r)
 	);
-	phase!(services, "synapse_import_leftovers", leftovers::report(&source, mas, r));
-	phase!(services, "synapse_import_pushers", pushers::import(services, &source, r));
+	phase!(services, "synapse_import_leftovers", leftovers::report(source, mas, r));
+	phase!(services, "synapse_import_pushers", pushers::import(services, source, r));
 
-	report.skipped.extend(source.take_malformed());
 	if import.delta {
-		report.delta_room_ids = shadow::delta_rooms(services).await;
+		r.delta_room_ids = shadow::delta_rooms(services).await;
 	}
 
 	match import.shadow {
@@ -244,44 +267,11 @@ pub async fn import(services: &Services, import: &Import) -> Result<Report> {
 		| false => stamp(services, FINISHED_MARKER),
 	}
 
-	report.log();
-	Ok(report)
+	Ok(())
 }
 
 /// `--translate-synapse-config`: a tuwunel config from Synapse's, with what
 /// the import would refuse or warn about at its top.
 pub fn translate_config(synapse_config: &[PathBuf]) -> Result<String> {
 	SynapseConfig::read(synapse_config).map(|config| config.translate())
-}
-
-/// Why this database mustn't be served yet, if an import didn't finish.
-///
-/// A shadow import's Synapse may still be serving, so tuwunel would answer
-/// for the same server name from a stale copy.
-#[must_use]
-pub fn unfinished(services: &Services) -> Option<&'static str> {
-	if marker_present(services, FINISHED_MARKER) {
-		None
-	} else if shadow::present(services) {
-		Some(
-			"This database holds a shadow import of a Synapse that may still be serving: stop \
-			 Synapse and run --import-delta before serving it",
-		)
-	} else if marker_present(services, STARTED_MARKER) {
-		Some("An import into this database stopped partway: finish it with --import-resume")
-	} else if presync::happened(services) {
-		Some("This database holds only a media pre-sync: run the import into it first")
-	} else {
-		None
-	}
-}
-
-fn marker_present(services: &Services, marker: &str) -> bool {
-	services.db["global"]
-		.get_blocking(marker.as_bytes())
-		.is_ok()
-}
-
-fn stamp(services: &Services, marker: &str) {
-	services.db["global"].insert(marker.as_bytes(), []);
 }

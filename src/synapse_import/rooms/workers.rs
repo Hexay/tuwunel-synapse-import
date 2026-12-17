@@ -3,14 +3,16 @@
 //! services it shares with other rooms serialise their own writes.
 
 use std::{
+	any::Any,
 	collections::{HashSet, VecDeque},
 	iter::once,
-	panic::resume_unwind,
+	panic::AssertUnwindSafe,
 	sync::Mutex,
 	thread,
 };
 
-use ruma::{OwnedRoomId, OwnedUserId, RoomVersionId};
+use futures::FutureExt;
+use ruma::{OwnedRoomId, OwnedUserId, RoomId, RoomVersionId};
 use serde_json::Value;
 use tokio::runtime::Handle;
 use tuwunel_core::{Result, err, info};
@@ -53,7 +55,7 @@ pub(super) async fn import(
 	let handle = Handle::current();
 
 	// Threads rather than joined futures: converting and hashing events is CPU-bound.
-	let reports = tokio::task::block_in_place(|| {
+	let outcomes = tokio::task::block_in_place(|| {
 		thread::scope(|scope| {
 			let threads: Vec<_> = once(source)
 				.chain(&forks)
@@ -68,37 +70,69 @@ pub(super) async fn import(
 			threads
 				.into_iter()
 				.map(|thread| {
-					thread
-						.join()
-						.unwrap_or_else(|panic| resume_unwind(panic))
+					thread.join().unwrap_or_else(|panic| {
+						(
+							Report::default(),
+							Err(err!("A room worker panicked: {}", message(&*panic))),
+						)
+					})
 				})
-				.collect::<Result<Vec<_>>>()
+				.collect::<Vec<_>>()
 		})
-	})?;
+	});
 
-	reports
-		.iter()
-		.try_for_each(|from| merge(report, from))
+	merge_outcomes(report, outcomes)
 }
 
-/// Takes rooms until none are left; an error empties the queue so the other
-/// workers stop after their current room.
+/// Every worker's counts, then the first error, so a report written for a
+/// failed import keeps what the other workers did.
+fn merge_outcomes(report: &mut Report, outcomes: Vec<(Report, Result)>) -> Result {
+	let mut failed = Ok(());
+	for (from, outcome) in outcomes {
+		merge(report, &from)?;
+		failed = failed.and(outcome);
+	}
+
+	failed
+}
+
+/// Takes rooms until none are left; an error or panic empties the queue so
+/// the other workers stop after their current room, and names the room.
 async fn worker(
 	services: &Services,
 	source: &Source,
 	queue: &Queue,
 	total: usize,
 	erased: &HashSet<OwnedUserId>,
-) -> Result<Report> {
+) -> (Report, Result) {
 	let mut report = Report::default();
 	while let Some(room) = next(queue) {
-		if let Err(e) = import_room(services, source, &room, total, erased, &mut report).await {
+		let import = import_room(services, source, &room, total, erased, &mut report);
+		let imported = named(&room.room_id, import).await;
+		if imported.is_err() {
 			lock(queue).clear();
-			return Err(e);
+			return (report, imported);
 		}
 	}
 
-	Ok(report)
+	(report, Ok(()))
+}
+
+/// A room's import, its error or panic named by the room.
+async fn named(room_id: &RoomId, import: impl Future<Output = Result>) -> Result {
+	AssertUnwindSafe(import)
+		.catch_unwind()
+		.await
+		.unwrap_or_else(|panic| Err(err!("panicked: {}", message(&*panic))))
+		.map_err(|e| err!("room {room_id}: {e}"))
+}
+
+fn message(panic: &(dyn Any + Send)) -> &str {
+	panic
+		.downcast_ref::<String>()
+		.map(String::as_str)
+		.or_else(|| panic.downcast_ref::<&str>().copied())
+		.unwrap_or("no message")
 }
 
 async fn import_room(
@@ -163,7 +197,40 @@ fn merge(into: &mut Report, from: &Report) -> Result {
 
 #[cfg(test)]
 mod tests {
-	use super::{super::super::Report, merge};
+	use ruma::room_id;
+	use tuwunel_core::{Err, Result};
+
+	use super::{super::super::Report, merge, merge_outcomes, named};
+
+	#[tokio::test]
+	async fn a_room_panic_is_its_error() {
+		let room_id = room_id!("!r:x");
+		let panicked = named(room_id, boom()).await;
+		assert_eq!(panicked.unwrap_err().to_string(), "room !r:x: panicked: boom 1");
+
+		let failed = named(room_id, async { Err!("event $e:x: bad") }).await;
+		assert_eq!(failed.unwrap_err().to_string(), "room !r:x: event $e:x: bad");
+	}
+
+	#[expect(clippy::unused_async)]
+	async fn boom() -> Result { panic!("boom {}", 1) }
+
+	#[test]
+	fn a_failed_workers_counts_are_kept() {
+		let mut into = Report::default();
+		let done = Report { rooms: 2, ..Report::default() };
+		let stopped = Report {
+			rooms: 1,
+			skipped: vec!["s".into()],
+			..Report::default()
+		};
+		let failed: Result = Err!("room !r:x: down");
+
+		let merged = merge_outcomes(&mut into, vec![(done, Ok(())), (stopped, failed)]);
+
+		assert_eq!(merged.unwrap_err().to_string(), "room !r:x: down");
+		assert_eq!((into.rooms, into.skipped.len()), (3, 1));
+	}
 
 	#[test]
 	fn merge_adds_counts_and_skips_and_keeps_flags() {

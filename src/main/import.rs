@@ -9,7 +9,7 @@ use std::{
 	time::Duration,
 };
 
-use tuwunel_core::{Err, Error, Result, err, warn};
+use tuwunel_core::{Err, Error, Result, err, error, warn};
 use tuwunel_service::Services;
 use tuwunel_synapse_import::{self as synapse_import, Import, Report, verify};
 
@@ -74,6 +74,7 @@ pub fn exec_if_requested(server: &Arc<Server>, runtime: &Runtime, args: &Args) -
 	let rollback_report = args.import_rollback_report.as_deref();
 	let importing = !args.import_verify_only && rollback_report.is_none();
 	let verifying = args.import_verify || args.import_verify_only;
+	let mut report = None;
 	let outcome = runtime.block_on(async {
 		let services = async_start(server).await?;
 		let assessed = match rollback_report {
@@ -82,15 +83,17 @@ pub fn exec_if_requested(server: &Arc<Server>, runtime: &Runtime, args: &Args) -
 		};
 
 		let imported = match importing {
-			// Boxed: inline, the import's future nests past the compiler's query depth limit.
-			| true => Box::pin(synapse_import::import(&services, &import))
-				.await
-				.map(Some),
-			| false => Ok(None),
+			| true => {
+				// Boxed: inline, the import's future nests past the compiler's query depth limit.
+				let (done, imported) = Box::pin(synapse_import::import(&services, &import)).await;
+				report = Some(done);
+				imported
+			},
+			| false => Ok(()),
 		};
 
 		let verified = match (&imported, verifying) {
-			| (Ok(report), true) => {
+			| (Ok(()), true) => {
 				let options = scoped(&options, report.as_ref(), args.import_verify_delta);
 				Some(verify::verify(&services, &import, &options).await)
 			},
@@ -109,20 +112,27 @@ pub fn exec_if_requested(server: &Arc<Server>, runtime: &Runtime, args: &Args) -
 		async_run(server).await?;
 		async_stop(server).await?;
 
-		Ok::<_, Error>((imported?, verified.transpose()?, assessed.transpose()?))
+		imported?;
+		Ok::<_, Error>((verified.transpose()?, assessed.transpose()?))
 	});
 
-	if args.import_dry_run {
-		remove_dry_run_database(database_path)?;
+	// Before anything else can fail: a failed import's report says how far it got.
+	if let (Some(report), Some(path)) = (&report, &args.import_report) {
+		match report.write_json(path) {
+			| Err(e) if outcome.is_err() => error!("{e}"),
+			| written => written?,
+		}
 	}
 
-	let (report, verification, rollback) = outcome?;
+	let removed = match args.import_dry_run {
+		| true => remove_dry_run_database(database_path),
+		| false => Ok(()),
+	};
+
+	let (verification, rollback) = outcome?;
+	removed?;
 	if let (Some(rollback), Some(path)) = (&rollback, rollback_report) {
 		rollback.write(path)?;
-	}
-
-	if let (Some(report), Some(path)) = (&report, &args.import_report) {
-		report.write_json(path)?;
 	}
 
 	if let Some(verification) = verification {

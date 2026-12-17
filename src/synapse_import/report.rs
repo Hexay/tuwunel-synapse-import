@@ -11,6 +11,11 @@ use super::{media, private_file::write_private, skipped};
 /// import counts only what it did itself.
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Report {
+	/// The import failed with `error`; the rest counts what it did until then.
+	#[serde(default)]
+	pub incomplete: bool,
+	#[serde(default)]
+	pub error: Option<String>,
 	pub dry_run: bool,
 	pub resumed: bool,
 	pub shadow: bool,
@@ -71,6 +76,9 @@ pub struct Report {
 	pub outliers: usize,
 	pub rejected: usize,
 	pub soft_failed: usize,
+	/// Thread replies imported as plain messages: their root wasn't imported.
+	#[serde(default)]
+	pub orphan_thread_replies: usize,
 	/// Events that follow history Synapse never fetched: "<room> before
 	/// <event>", each filled from peers when `/messages` pages back to it.
 	#[serde(default)]
@@ -142,5 +150,39 @@ impl Report {
 				self.media_bytes
 			);
 		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use serde_json::{Value, json};
+
+	use super::Report;
+
+	#[test]
+	fn a_report_from_before_failures_were_written_reads_as_complete() {
+		let mut older = serde_json::to_value(Report::default()).expect("serializes");
+		let fields = older.as_object_mut().expect("an object");
+		for field in ["incomplete", "error", "orphan_thread_replies"] {
+			assert!(fields.remove(field).is_some(), "{field} is written");
+		}
+
+		let read: Report = serde_json::from_value(older).expect("reads");
+		assert!(!read.incomplete && read.error.is_none());
+	}
+
+	#[test]
+	fn a_failed_import_is_marked_with_its_error() {
+		let report = Report {
+			incomplete: true,
+			error: Some("room !r:x: event $e: boom".into()),
+			..Report::default()
+		};
+
+		let json = serde_json::to_value(&report).expect("serializes");
+		assert_eq!(
+			(&json["incomplete"], &json["error"]),
+			(&Value::Bool(true), &json!("room !r:x: event $e: boom"))
+		);
 	}
 }

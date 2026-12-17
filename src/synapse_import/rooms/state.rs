@@ -223,6 +223,11 @@ impl StateGroups {
 				return Err!("Synapse state group {id} is referenced but missing");
 			};
 
+			// Longer than the room has groups: the parent links loop.
+			if chain.len() >= self.groups.len() {
+				return Err!("Synapse state group {group} has a cycle in its parents");
+			}
+
 			chain.push(found);
 			next = found.parent;
 		}

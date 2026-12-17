@@ -1,10 +1,20 @@
-use std::iter;
+use std::{collections::BTreeSet, iter};
 
-use ruma::CanonicalJsonObject;
-use tuwunel_core::{Result, implement, validated};
-use tuwunel_matrix::pdu::{PduCount, PduEvent, PduId, RawPduId};
+use ruma::{
+	CanonicalJsonObject, EventId, OwnedEventId,
+	events::room::member::{MembershipState, RoomMemberEventContent},
+};
+use serde::Deserialize;
+use tuwunel_core::{Error, Result, err, implement, utils::result::NotFound, validated};
+use tuwunel_matrix::{
+	event::Event,
+	pdu::{PduCount, PduEvent, PduId, RawPduId},
+};
 
 use super::super::RoomMutexGuard;
+
+#[cfg(test)]
+mod tests;
 
 /// Whether an appended event is new here, or history imported from another
 /// server whose notifications, deliveries and commands already happened there.
@@ -14,8 +24,61 @@ pub(super) enum Delivery {
 	Imported,
 }
 
+/// What an imported event's append left undone because of the event's data,
+/// for the importer to report. A live append fails instead.
+#[derive(Debug, Default)]
+pub struct Degraded {
+	/// The thread root it replies to, which wasn't in the timeline, so it was
+	/// appended as a plain message.
+	pub orphaned_from: Option<OwnedEventId>,
+
+	/// Effects not applied, or applied in part, each with why.
+	pub effects: Vec<Error>,
+}
+
+#[derive(Deserialize)]
+struct ExtractMembership {
+	membership: MembershipState,
+}
+
 impl Delivery {
 	pub(super) const fn is_live(self) -> bool { matches!(self, Self::Live) }
+
+	/// An imported event's effect that failed on its data is set aside in
+	/// `degraded`; a live event's, or a storage failure, fails the append.
+	pub(super) fn tolerate<T: Default>(
+		self,
+		result: Result<T>,
+		degraded: &mut Degraded,
+	) -> Result<T> {
+		match result {
+			| Err(e) if !self.is_live() && !matches!(e, Error::Io(_)) => {
+				degraded.effects.push(e);
+				Ok(T::default())
+			},
+			| result => result,
+		}
+	}
+
+	/// A member event's content. An imported one whose other fields don't
+	/// parse keeps its membership alone, so the member still counts.
+	pub(super) fn member_content(
+		self,
+		pdu: &PduEvent,
+		degraded: &mut Degraded,
+	) -> Result<RoomMemberEventContent> {
+		match pdu.get_content::<RoomMemberEventContent>() {
+			| Err(e) if !self.is_live() => {
+				let ExtractMembership { membership } = pdu.get_content()?;
+				degraded
+					.effects
+					.push(err!("member content: {e}; only its membership was recorded"));
+
+				Ok(RoomMemberEventContent::new(membership))
+			},
+			| content => content,
+		}
+	}
 }
 
 /// Persists an event from history imported from another server.
@@ -26,6 +89,10 @@ impl Delivery {
 /// origin server is skipped: push notifications, unread counts and badges,
 /// appservice transactions, admin commands, invite auto-accept, the sender's
 /// read marker and forward extremities.
+///
+/// An effect the event's own data defeats, such as a thread reply whose root
+/// isn't in the timeline, is left out and returned in [`Degraded`] rather than
+/// failing the append; only a storage failure does.
 ///
 /// The caller keeps the room's current state in step with each append, since
 /// redaction checks and stripped invite state read it; sets the forward
@@ -49,9 +116,86 @@ pub async fn append_imported_pdu<'a>(
 	pdu: &'a PduEvent,
 	pdu_json: CanonicalJsonObject,
 	state_lock: &'a RoomMutexGuard,
-) -> Result<RawPduId> {
+) -> Result<(RawPduId, Degraded)> {
 	self.append_pdu_as(pdu, pdu_json, iter::empty(), None, state_lock, Delivery::Imported)
 		.await
+}
+
+/// Records a thread reply as `add_to_thread` does. An imported reply whose
+/// root isn't in the timeline stays a plain message, its root noted in
+/// `degraded` for [`Self::thread_late_replies`].
+#[implement(super::super::Service)]
+pub(super) async fn add_thread_reply(
+	&self,
+	root: &EventId,
+	pdu_id: RawPduId,
+	pdu: &PduEvent,
+	delivery: Delivery,
+	degraded: &mut Degraded,
+) -> Result {
+	if !delivery.is_live() && self.get_pdu_id(root).await.is_not_found() {
+		degraded.orphaned_from = Some(root.to_owned());
+		return Ok(());
+	}
+
+	let added = self
+		.services
+		.threads
+		.add_to_thread(root, pdu_id, pdu)
+		.await;
+
+	delivery.tolerate(added, degraded)
+}
+
+/// Threads imported replies appended before their root, once the root is in
+/// the timeline: later by depth, or by a later run.
+///
+/// Each such reply gets the relation its append couldn't record, then every
+/// reply of its root is recorded again, oldest first, as
+/// `threads::adopt_replies` does. A pair whose root is in another room, or
+/// was prepended below the reply, is passed over, so a reply already threaded
+/// on its append never is. Returns the replies relinked to their root.
+#[implement(super::super::Service)]
+pub async fn thread_late_replies<'a, Replies>(
+	&self,
+	replies: Replies,
+) -> Result<Vec<OwnedEventId>>
+where
+	Replies: IntoIterator<Item = (&'a EventId, &'a EventId)>,
+{
+	let mut roots = BTreeSet::new();
+	let mut relinked = Vec::new();
+	for (reply, root) in replies {
+		let (Some(reply_id), Some(root_id)) = (
+			self.get_pdu_id(reply).await.optional()?,
+			self.get_pdu_id(root).await.optional()?,
+		) else {
+			continue;
+		};
+
+		let (PduCount::Normal(reply_count), PduCount::Normal(root_count)) =
+			(reply_id.pdu_count(), root_id.pdu_count())
+		else {
+			continue;
+		};
+
+		if reply_id.shortroomid() != root_id.shortroomid() || root_count <= reply_count {
+			continue;
+		}
+
+		self.services
+			.pdu_metadata
+			.add_relation(reply_id.pdu_count(), root_id.pdu_count());
+
+		roots.insert(root.to_owned());
+		relinked.push(reply.to_owned());
+	}
+
+	for root in &roots {
+		self.services.threads.adopt_replies(root).await?;
+	}
+
+	Ok(relinked)
 }
 
 /// Persists an event of imported history older than every event of the room,
