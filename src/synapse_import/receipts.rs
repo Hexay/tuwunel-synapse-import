@@ -108,7 +108,8 @@ pub(super) fn receipt_ts(data: &str) -> Result<Option<MilliSecondsSinceUnixEpoch
 		.map(MilliSecondsSinceUnixEpoch))
 }
 
-async fn event_count(services: &Services, event_id: &EventId) -> Result<u64> {
+/// Where a private receipt at `event_id` is stored; the error is why it isn't.
+pub(super) async fn event_count(services: &Services, event_id: &EventId) -> Result<u64> {
 	let pdu_id = services
 		.timeline
 		.get_pdu_id(event_id)

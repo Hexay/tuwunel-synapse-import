@@ -1,7 +1,13 @@
-use ruma::{EventId, RoomId, event_id, room_id};
+use futures::StreamExt;
+use ruma::{
+	EventId, RoomId, api::Direction, event_id, events::relation::RelationType, room_id,
+};
 use serde_json::{Value, from_value, json, to_value};
 use tuwunel_core::{Result, config::Figment};
-use tuwunel_matrix::pdu::PduEvent;
+use tuwunel_matrix::{
+	Event as _,
+	pdu::{PduEvent, PduId},
+};
 
 use super::{creator, event, invite, member, reply};
 use crate::{Services, rooms::timeline::Degraded, test_utils::fixture};
@@ -113,6 +119,70 @@ async fn a_root_in_another_room_is_left() -> Result {
 	Ok(())
 }
 
+/// An edit, a reaction and a reference appended before their target, as depth
+/// order puts them, are related once it is in; the edit is its newest.
+#[tokio::test]
+async fn a_late_target_gets_its_earlier_relations() -> Result {
+	let config = Figment::new().merge(("rooms.relations.bundle_edits", true));
+	let Some(fixture) = fixture(config).await? else {
+		return Ok(());
+	};
+
+	let services = &fixture.services;
+	let room = room_id!("!lateedit:localhost");
+	let target = event_id!("$target:localhost");
+	let children = [
+		(event_id!("$edit:localhost"), RelationType::Replacement),
+		(event_id!("$reaction:localhost"), RelationType::Annotation),
+		(event_id!("$reference:localhost"), RelationType::Reference),
+	];
+
+	invite(services, room, creator(), member()).await?;
+
+	let edit = json!({
+		"msgtype": "m.text", "body": "* edited",
+		"m.new_content": { "msgtype": "m.text", "body": "edited" },
+		"m.relates_to": { "rel_type": "m.replace", "event_id": target },
+	});
+	imported(services, event(room, "edit", "m.room.message", None, edit)).await?;
+
+	let reaction = json!({ "m.relates_to": { "rel_type": "m.annotation", "event_id": target, "key": "x" } });
+	imported(services, event(room, "reaction", "m.reaction", None, reaction)).await?;
+
+	let reference = json!({
+		"msgtype": "m.text", "body": "see",
+		"m.relates_to": { "rel_type": "m.reference", "event_id": target },
+	});
+	imported(services, event(room, "reference", "m.room.message", None, reference)).await?;
+
+	let message = json!({ "msgtype": "m.text", "body": "target" });
+	imported(services, event(room, "target", "m.room.message", None, message)).await?;
+	assert!(related(services, target).await?.is_empty(), "nothing relates it on append");
+
+	let triples: Vec<_> = children
+		.iter()
+		.map(|(child, rel_type)| (*child, target, rel_type))
+		.collect();
+
+	let relinked = relate(services, room, &triples).await?;
+	assert_eq!(relinked.len(), 3, "{relinked:?}");
+
+	let mut listed = related(services, target).await?;
+	listed.sort();
+	assert_eq!(listed, ["$edit:localhost", "$reaction:localhost", "$reference:localhost"]);
+
+	let pdu = services.timeline.get_pdu(target).await?;
+	let bundled = services
+		.pdu_metadata
+		.bundle_aggregations(creator(), pdu)
+		.await;
+
+	let bundled = to_value(bundled)?;
+	assert_eq!(bundled["unsigned"]["m.relations"]["m.replace"]["event_id"], json!("$edit:localhost"));
+
+	Ok(())
+}
+
 async fn imported(services: &Services, event: Value) -> Result<Degraded> {
 	let pdu: PduEvent = from_value(event.clone())?;
 	let state_lock = services.state.mutex.lock(&pdu.room_id).await;
@@ -129,13 +199,39 @@ async fn relink(
 	room: &RoomId,
 	pairs: &[(&EventId, &EventId)],
 ) -> Result<Vec<String>> {
+	let thread = RelationType::Thread;
+	let triples: Vec<_> = pairs
+		.iter()
+		.map(|&(reply, root)| (reply, root, &thread))
+		.collect();
+
+	relate(services, room, &triples).await
+}
+
+async fn relate(
+	services: &Services,
+	room: &RoomId,
+	children: &[(&EventId, &EventId, &RelationType)],
+) -> Result<Vec<String>> {
 	let _state_lock = services.state.mutex.lock(room).await;
 	let relinked = services
 		.timeline
-		.thread_late_replies(pairs.iter().copied())
+		.relate_late_children(children.iter().copied())
 		.await?;
 
 	Ok(relinked.iter().map(ToString::to_string).collect())
+}
+
+/// The events related to `target` by any relation row.
+async fn related(services: &Services, target: &EventId) -> Result<Vec<String>> {
+	let PduId { shortroomid, count } = services.timeline.get_pdu_id(target).await?.into();
+
+	Ok(services
+		.pdu_metadata
+		.get_relations(shortroomid, count, None, Direction::Forward, None)
+		.map(|(_, pdu)| pdu.event_id().to_string())
+		.collect::<Vec<_>>()
+		.await)
 }
 
 async fn thread(services: &Services, root: &EventId) -> Result<Value> {

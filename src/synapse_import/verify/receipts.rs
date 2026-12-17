@@ -4,12 +4,15 @@
 use std::{collections::BTreeSet, pin::pin};
 
 use futures::{StreamExt, TryStreamExt};
-use ruma::{OwnedRoomId, RoomId, UserId, events::AnySyncEphemeralRoomEvent, serde::Raw};
+use ruma::{EventId, OwnedRoomId, RoomId, UserId, events::AnySyncEphemeralRoomEvent, serde::Raw};
 use serde_json::Value;
-use tuwunel_core::Result;
+use tuwunel_core::{Result, err};
 
 use super::{
-	super::{receipts::receipt_ts, source::user_id},
+	super::{
+		receipts::{event_count, receipt_ts},
+		source::user_id,
+	},
 	Ctx,
 };
 
@@ -65,6 +68,13 @@ pub(super) async fn verify(ctx: &mut Ctx<'_>) -> Result {
 			held = Some((room_id.to_owned(), public));
 		}
 
+		if kind == "m.read.private"
+			&& let Err(e) = private_target(ctx, event_id).await
+		{
+			ctx.out.excuse(DOMAIN, subject, e);
+			continue;
+		}
+
 		let thread = thread.map(ToOwned::to_owned);
 		let receipt = (kind.to_owned(), user_id.to_string(), event_id.to_owned(), thread);
 		let found = match kind {
@@ -85,6 +95,14 @@ pub(super) async fn verify(ctx: &mut Ctx<'_>) -> Result {
 	}
 
 	Ok(())
+}
+
+/// A private receipt is stored at its event's position, so the import skips
+/// and reports one whose event it couldn't place.
+async fn private_target(ctx: &Ctx<'_>, event_id: &str) -> Result {
+	let event_id = <&EventId>::try_from(event_id).map_err(|e| err!("{e}"))?;
+
+	event_count(ctx.services, event_id).await.map(drop)
 }
 
 async fn public_receipts(ctx: &Ctx<'_>, room_id: &RoomId) -> BTreeSet<Receipt> {

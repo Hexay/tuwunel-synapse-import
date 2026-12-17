@@ -10,11 +10,11 @@ mod gap_plan;
 mod gaps;
 mod out_of_band;
 mod redactions;
+mod relations;
 mod room;
 mod state;
 #[cfg(test)]
 mod tests;
-mod threads;
 mod workers;
 
 use std::collections::HashSet;

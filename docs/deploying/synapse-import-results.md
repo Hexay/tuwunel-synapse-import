@@ -164,6 +164,15 @@ The import report lists each of the following it finds. Most entries are in
   and rooms on a version Tuwunel doesn't support.
 - Events Synapse rejected are counted (`rejected`), not imported. Tuwunel
   would treat them as accepted.
+- Thread replies whose root isn't in the room's imported history, because
+  Synapse purged, rejected or soft-failed it, holds only an outlier of it, or
+  it is in another room. Each is imported as a plain message, one line each,
+  counted in `orphan_thread_replies`.
+- Events imported without one of their effects because of their own data,
+  one line each (`imported without one of its effects`): for example a
+  redaction Tuwunel refuses to apply (see
+  [below](#differences-clients-may-notice)), or a member event whose profile
+  fields don't parse, which keeps only its membership.
 - Gaps in the middle of a room's history (`history_gaps`). Tuwunel fills
   them from the room's servers when a client pages back across one, as
   Synapse does (see [below](#differences-clients-may-notice)).
@@ -314,6 +323,19 @@ differently from Synapse:
   returns `M_UNKNOWN` (Synapse: `M_FORBIDDEN`). Their replies count towards a
   thread's reply count, and their public read receipts are hidden, where
   Synapse shows them.
+- **Thread roots.** `/threads` lists only roots in the room itself that are
+  neither state events nor part of a relation themselves (MSC3440). Synapse
+  also listed a state event, a thread reply, or an event of another room
+  that a reply in the room named as its root. Those replies are served as
+  plain messages.
+- **Edits of a redacted message.** `/relations` still lists them, where
+  Synapse lists none. Clients show the message as redacted either way: the
+  edit isn't bundled into it.
+- **Redacted server ACLs.** Tuwunel doesn't apply a redaction of an
+  `m.room.server_acl` event whose redacted form would deny every server, so
+  the event keeps its content. Synapse applied it. The redaction itself is
+  imported, and the report names it. (Neither applies a redaction of the
+  room's `m.room.create` event.)
 - **Erased users.** A GDPR-erased user's messages are hidden from everyone.
   Synapse still showed them to users who were in the room when they were
   sent.

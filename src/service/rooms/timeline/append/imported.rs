@@ -2,7 +2,10 @@ use std::{collections::BTreeSet, iter};
 
 use ruma::{
 	CanonicalJsonObject, EventId, OwnedEventId,
-	events::room::member::{MembershipState, RoomMemberEventContent},
+	events::{
+		relation::RelationType,
+		room::member::{MembershipState, RoomMemberEventContent},
+	},
 };
 use serde::Deserialize;
 use tuwunel_core::{Error, Result, err, implement, utils::result::NotFound, validated};
@@ -123,7 +126,7 @@ pub async fn append_imported_pdu<'a>(
 
 /// Records a thread reply as `add_to_thread` does. An imported reply whose
 /// root isn't in the timeline stays a plain message, its root noted in
-/// `degraded` for [`Self::thread_late_replies`].
+/// `degraded` for [`Self::relate_late_children`].
 #[implement(super::super::Service)]
 pub(super) async fn add_thread_reply(
 	&self,
@@ -147,48 +150,69 @@ pub(super) async fn add_thread_reply(
 	delivery.tolerate(added, degraded)
 }
 
-/// Threads imported replies appended before their root, once the root is in
-/// the timeline: later by depth, or by a later run.
+/// Relates imported events appended before the event they relate to, once
+/// that parent is in the timeline: later by depth, or by a later run.
 ///
-/// Each such reply gets the relation its append couldn't record, then every
-/// reply of its root is recorded again, oldest first, as
-/// `threads::adopt_replies` does. A pair whose root is in another room, or
-/// was prepended below the reply, is passed over, so a reply already threaded
-/// on its append never is. Returns the replies relinked to their root.
+/// Each such child gets the relation row its append couldn't record, an edit
+/// or reference its typed row too; then every reply of a late thread root is
+/// recorded again, oldest first, as `threads::adopt_replies` does. A pair
+/// whose parent is in another room, or was prepended below the child, is
+/// passed over, so a child related on its append never is. Returns the
+/// children relinked to their parent.
 #[implement(super::super::Service)]
-pub async fn thread_late_replies<'a, Replies>(
+pub async fn relate_late_children<'a, Children>(
 	&self,
-	replies: Replies,
+	children: Children,
 ) -> Result<Vec<OwnedEventId>>
 where
-	Replies: IntoIterator<Item = (&'a EventId, &'a EventId)>,
+	Children: IntoIterator<Item = (&'a EventId, &'a EventId, &'a RelationType)>,
 {
 	let mut roots = BTreeSet::new();
 	let mut relinked = Vec::new();
-	for (reply, root) in replies {
-		let (Some(reply_id), Some(root_id)) = (
-			self.get_pdu_id(reply).await.optional()?,
-			self.get_pdu_id(root).await.optional()?,
+	for (child, parent, rel_type) in children {
+		let (Some(child_id), Some(parent_id)) = (
+			self.get_pdu_id(child).await.optional()?,
+			self.get_pdu_id(parent).await.optional()?,
 		) else {
 			continue;
 		};
 
-		let (PduCount::Normal(reply_count), PduCount::Normal(root_count)) =
-			(reply_id.pdu_count(), root_id.pdu_count())
+		let (PduCount::Normal(child_count), PduCount::Normal(parent_count)) =
+			(child_id.pdu_count(), parent_id.pdu_count())
 		else {
 			continue;
 		};
 
-		if reply_id.shortroomid() != root_id.shortroomid() || root_count <= reply_count {
+		if child_id.shortroomid() != parent_id.shortroomid() || parent_count <= child_count {
 			continue;
 		}
 
 		self.services
 			.pdu_metadata
-			.add_relation(reply_id.pdu_count(), root_id.pdu_count());
+			.add_relation(child_id.pdu_count(), parent_id.pdu_count());
 
-		roots.insert(root.to_owned());
-		relinked.push(reply.to_owned());
+		match rel_type {
+			| RelationType::Thread => {
+				roots.insert(parent.to_owned());
+			},
+			| RelationType::Replacement | RelationType::Reference => {
+				let pdu = self.get_pdu_from_id(&child_id).await?;
+				let PduId { shortroomid, count } = child_id.into();
+				self.services
+					.pdu_metadata
+					.add_typed_relation(
+						shortroomid,
+						count,
+						parent,
+						&pdu,
+						rel_type.clone(),
+					)
+					.await;
+			},
+			| _ => {},
+		}
+
+		relinked.push(child.to_owned());
 	}
 
 	for root in &roots {

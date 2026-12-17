@@ -10,7 +10,7 @@ use super::{
 	out_of_band::stripped_state,
 	redactions::redacted_on_append,
 	room_version,
-	threads::thread_replies,
+	relations::relations,
 };
 
 #[tokio::test]
@@ -45,9 +45,9 @@ async fn only_events_from_before_the_shadow_are_older_than_the_room() {
 }
 
 #[tokio::test]
-async fn thread_replies_are_the_rooms_valid_thread_relations() {
+async fn relations_are_the_rooms_valid_relations() {
 	let db = TempDb::new(
-		"threads",
+		"relations",
 		"CREATE TABLE events (event_id TEXT, room_id TEXT);
 		 CREATE TABLE event_relations (event_id TEXT, relates_to_id TEXT, relation_type TEXT);
 		 INSERT INTO events VALUES ('$reply', '!r:x'), ('$edit', '!r:x'), ('$bad', '!r:x'),
@@ -57,16 +57,21 @@ async fn thread_replies_are_the_rooms_valid_thread_relations() {
 		   ('$other', '$root', 'm.thread');",
 	);
 
-	let replies = thread_replies(&db.source().await, room_id!("!r:x"))
+	let found = relations(&db.source().await, room_id!("!r:x"))
 		.await
 		.expect("the query runs");
 
-	let replies: Vec<_> = replies
+	let mut found: Vec<_> = found
 		.iter()
-		.map(|(reply, root)| (reply.as_str(), root.as_str()))
+		.map(|(child, parent, rel_type)| (child.as_str(), parent.as_str(), rel_type.to_string()))
 		.collect();
 
-	assert_eq!(replies, [("$reply", "$purged")]);
+	found.sort();
+
+	assert_eq!(found, [
+		("$edit", "$reply", "m.replace".to_owned()),
+		("$reply", "$purged", "m.thread".to_owned())
+	]);
 }
 
 #[test]

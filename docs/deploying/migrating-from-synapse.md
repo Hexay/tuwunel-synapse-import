@@ -103,6 +103,8 @@ Read the report:
 - The counts: data that will.
 - The run time plus `media_copy_estimate_secs`: the downtime a plain import
   needs ([details](synapse-import-planning.md#estimating-from-a-rehearsal)).
+- `incomplete` and `error`: a run that failed still writes the report, with
+  `incomplete: true`, the error that stopped it, and what it got through.
 
 Fix every refusal now. Some problems only occur while Synapse is running:
 other connected clients, queued incoming federation events and unfinished

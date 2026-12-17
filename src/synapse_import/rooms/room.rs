@@ -20,8 +20,8 @@ use super::{
 	event_state::EventStates,
 	events::{self, Placement},
 	gaps, redactions,
+	relations::{self, Orphans},
 	state::StateGroups,
-	threads::{self, Orphans},
 };
 
 /// Events appended between returns of freed memory to the system: room workers
@@ -97,7 +97,7 @@ pub(super) async fn import(
 		));
 	}
 
-	threads::thread_late(services, source, room_id, orphans, report).await?;
+	relations::relate_late(services, source, room_id, orphans, report).await?;
 
 	// After current state, so the room's power levels decide who could redact.
 	redactions::apply_late(services, source, room_id, shortroomid, &state_lock, report).await
