@@ -4,7 +4,7 @@
 //! assigned a normal stream count and committed to the timeline. Subsequent
 //! cache, indexing, notification, and membership effects are coordinated here.
 
-mod imported;
+pub(super) mod imported;
 
 use std::{collections::btree_map::Entry, sync::Arc};
 
@@ -31,8 +31,7 @@ use tuwunel_matrix::{
 	pdu::{PduCount, PduEvent, PduId, RawPduId},
 };
 
-pub use self::imported::Degraded;
-use self::imported::Delivery;
+use self::imported::{Degraded, Delivery};
 use super::{ExtractBody, ExtractRelatesTo, ExtractRelatesToEventId, RoomMutexGuard, bias_count};
 use crate::{
 	admin::CommandInput,

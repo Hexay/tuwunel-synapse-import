@@ -53,14 +53,6 @@ use tuwunel_matrix::{
 	room::state::resolution::FetchEvent,
 };
 
-pub use self::{
-	append::Degraded,
-	backfill::Backfilled,
-	build::Collision,
-	gap::{GapReservation, ImportGap},
-	pdus::{PdusIterItem, bias_count},
-	synapse_token::{SynapsePosition, TokenBound},
-};
 /// Re-exports the standard timeline item and count-key transformation.
 ///
 /// Timeline consumers use these alongside the service's directional streams.
@@ -68,6 +60,14 @@ pub(crate) use self::{
 	append::Incoming,
 	checked::{Mapped, Position},
 	redact::Restoration,
+};
+pub use self::{
+	append::imported::Degraded,
+	backfill::Backfilled,
+	build::Collision,
+	gap::{GapReservation, ImportGap},
+	pdus::{PdusIterItem, bias_count},
+	synapse_token::{SynapsePosition, TokenBound},
 };
 use crate::rooms::{
 	short::{ShortRoomId, ShortStateHash},
