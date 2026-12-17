@@ -94,7 +94,7 @@ mas-config.yaml`. To keep passwords off the command line, set the database
 URLs in `TUWUNEL_SYNAPSE_DB` and `TUWUNEL_MAS_DB` instead.
 
 `--import-dry-run` imports into a throwaway database next to the real one and
-deletes it afterwards. It checks that media files exist but doesn't copy them.
+deletes it afterwards, also when the run fails. It checks that media files exist but doesn't copy them.
 
 Read the report:
 
@@ -131,7 +131,12 @@ refused: let Synapse finish joining them first.
 4. Start Tuwunel normally. Point the reverse proxy for the client API and
    federation at Tuwunel instead of Synapse.
 
-If the import stops partway (for example a crash or a full disk), fix the
+Bad data in a single event doesn't stop the import: the event is imported
+without the part that can't apply, or skipped, and the report lists it.
+
+If the import stops partway (for example a crash, a full disk or a lost
+database connection), the error names the room it stopped in, if any, and
+the report is still written, with `incomplete: true` and that error. Fix the
 cause and run the same command with `--import-resume`. It reruns the first
 unfinished phase and continues from there.
 

@@ -80,8 +80,8 @@ writes it as JSON, with a `verify.txt` summary beside it.
 - Each domain shows its count on both sides, how many matched, and how many
   were excused.
 - Rows the import reported as not imported (a malformed row, an event
-  Tuwunel can't store, a quarantined file) are excused, not counted as
-  missing.
+  Tuwunel can't store, a quarantined file, a private read receipt on an
+  event that wasn't imported) are excused, not counted as missing.
 - Every mismatch is listed with what it concerns. Any mismatch makes the run
   exit with an error.
 - Events signed by a server whose key neither database holds are counted as
@@ -164,18 +164,20 @@ The import report lists each of the following it finds. Most entries are in
   and rooms on a version Tuwunel doesn't support.
 - Events Synapse rejected are counted (`rejected`), not imported. Tuwunel
   would treat them as accepted.
-- Thread replies whose root isn't in the room's imported history, because
-  Synapse purged, rejected or soft-failed it, holds only an outlier of it, or
-  it is in another room, and replies to a root that can't start a thread (a
-  state event, or an event that relates to another). Each is imported as a
-  plain message, one line each, counted in `orphan_thread_replies`, also when
-  an earlier run that failed appended it and `--import-resume` finished the
-  room.
+- Thread replies whose root can't hold their thread are imported as plain
+  messages. The root may be missing (Synapse purged, rejected or soft-failed
+  it, or holds only an outlier of it), in another room, a state event, or
+  itself part of a relation. Each reply gets one line, such as `<room> event
+  <reply>: its thread root <root> is not in the timeline, so it was imported
+  as a plain message`, and `orphan_thread_replies` counts them. A reply a
+  failed run appended is still listed after `--import-resume`. A root that
+  only comes later in the room's history still gets its replies.
 - Events imported without one of their effects because of their own data,
   one line each (`imported without one of its effects`): for example a
   redaction Tuwunel refuses to apply (see
-  [below](#differences-clients-may-notice)), or a member event whose profile
-  fields don't parse, which keeps only its membership.
+  [below](#differences-clients-may-notice)), a member event whose profile
+  fields don't parse, which keeps only its membership, or one whose user ID
+  isn't valid.
 - Gaps in the middle of a room's history (`history_gaps`). Tuwunel fills
   them from the room's servers when a client pages back across one, as
   Synapse does (see [below](#differences-clients-may-notice)).
