@@ -4,44 +4,121 @@ Part of [Migrating from Synapse](migrating-from-synapse.md).
 
 ## Docker
 
-Use `ghcr.io/hexay/tuwunel-synapse-import:latest` for the import **and** for
-serving afterwards. It is Tuwunel's default build plus `synapse_import`, and a
-drop-in for the official image: same entrypoint, ports and paths.
+Use `ghcr.io/hexay/tuwunel-synapse-import:latest` for the import, and
+preferably for serving afterwards. It is Tuwunel's default build plus
+`synapse_import`, and a drop-in for the official image: same entrypoint, ports
+and paths. To build it yourself, see [below](#building-the-image-yourself).
 
-> **Don't serve with the official `jevolk/tuwunel` or
-> `ghcr.io/matrix-construct/tuwunel` image** until the importer is merged
-> upstream. It can't check imported Synapse passwords: existing sessions keep
-> working, but every password login fails until the user resets their
-> password. It also lacks the import's other runtime support, such as the
-> bridge backlog. If you already switched, switch back: passwords work again
-> without a reset, except for users who already reset theirs.
+Pick the section that matches where Synapse runs now:
 
-To build the image yourself, from this repository:
+- [Synapse installed on the host](#synapse-on-the-host) (Debian package, pip)
+- [Synapse in Docker](#synapse-in-docker)
+- [matrix-docker-ansible-deploy](#matrix-docker-ansible-deploy)
 
-```text
-docker build -f docker/Dockerfile.synapse-import -t tuwunel-synapse-import .
-```
+### Synapse on the host
 
-Other ways to build it:
+For moving from a Synapse installed without Docker to Tuwunel in Docker. Two
+choices keep the existing setup working unchanged:
 
-- With the repository's bake files, using the default features plus the
-  import:
+- **Synapse's folders are mounted at the same paths** as on the host, so every
+  path in `homeserver.yaml` stays valid.
+- **The containers use the host's network** (`--network host`, Linux only), so
+  `localhost` still reaches PostgreSQL and any bridges.
 
-  ```text
-  feat_set=default cargo_features_always=direct_tls,synapse_import \
-    cargo_profile=release docker/bake.sh docker
-  ```
+The commands use the Debian package's paths. For another install, mount the
+folders that hold your `homeserver.yaml`, signing key and media store instead.
+If `homeserver.yaml` lists `app_service_config_files`, mount those files'
+folders the same way in steps 1 and 4, for example
+`-v /etc/mautrix-whatsapp:/etc/mautrix-whatsapp:ro`.
 
-  The resulting tag still says `default`, so retag it. See
-  [docker/README.md](https://github.com/matrix-construct/tuwunel/tree/main/docker)
-  for the builder setup. Don't use `feat_set=all`: it also turns on
-  development features (`tokio_console`, `perf_measurements`,
-  `jemalloc_prof`).
-- Or run `cargo build --release --features synapse_import` and copy
-  `target/release/tuwunel` into an image based on the build host's
-  distribution. The binary links glibc, libstdc++ and liburing, so install
-  `liburing2` in the image as well. Use `ENTRYPOINT ["tuwunel"]`, like the
-  published image.
+1. Translate the config. `./tuwunel` will hold the new config and the report:
+
+   ```text
+   mkdir -p tuwunel
+   docker run --rm \
+     -v /etc/matrix-synapse:/etc/matrix-synapse:ro \
+     -v /var/lib/matrix-synapse:/var/lib/matrix-synapse:ro \
+     -v ./tuwunel:/out \
+     ghcr.io/hexay/tuwunel-synapse-import:latest \
+     --import-synapse /etc/matrix-synapse/homeserver.yaml \
+     --import-synapse /etc/matrix-synapse/conf.d \
+     --translate-synapse-config /out/tuwunel.toml
+   ```
+
+   Leave out the `conf.d` line if you have no such folder.
+
+2. Read `tuwunel/tuwunel.toml` (with `sudo`, as root owns it) and edit it as
+   described in [Configuration](synapse-import-config.md). Keep
+   `database_path`, `port` and `address` as they are.
+
+3. Find the database address for the next step. It comes from `database` in
+   Synapse's config:
+
+   | Synapse's database | `TUWUNEL_SYNAPSE_DB` |
+   |---|---|
+   | PostgreSQL | `postgresql://<user>:<password>@localhost/<dbname>` |
+   | SQLite | `/var/lib/matrix-synapse/homeserver.db` |
+
+   Percent-encode special characters in the password (`@` is `%40`). If
+   Synapse connects without a password, PostgreSQL is checking the system
+   user, which doesn't work from the container. Give the role a password with
+   `sudo -u postgres psql -c '\password <user>'` and use that.
+
+4. Rehearse while Synapse is running. This imports into a throwaway database:
+
+   ```text
+   docker run --rm --network host \
+     -v /etc/matrix-synapse:/etc/matrix-synapse:ro \
+     -v /var/lib/matrix-synapse:/var/lib/matrix-synapse:ro \
+     -v tuwunel-db:/var/lib/tuwunel -v ./tuwunel:/out \
+     -e TUWUNEL_SYNAPSE_DB='<address from step 3>' \
+     ghcr.io/hexay/tuwunel-synapse-import:latest -c /out/tuwunel.toml \
+     --import-synapse /etc/matrix-synapse/homeserver.yaml \
+     --import-synapse /etc/matrix-synapse/conf.d \
+     --import-report /out/report.json --import-verify --import-dry-run
+   ```
+
+   Go through `tuwunel/report.json` as described in
+   [Rehearse](migrating-from-synapse.md#2-rehearse). With SQLite, rehearse on
+   a `.backup` copy.
+
+5. Stop Synapse, and keep it from starting again at boot:
+
+   ```text
+   sudo systemctl disable --now matrix-synapse
+   ```
+
+6. Run the command from step 4 again without `--import-dry-run`. Go on only
+   if it finishes without an `Error:` line. If it refuses, the message says
+   what to fix.
+
+7. Start Tuwunel:
+
+   ```text
+   docker run -d --name tuwunel --restart unless-stopped \
+     --network host --stop-timeout 1800 \
+     -v /etc/matrix-synapse:/etc/matrix-synapse:ro \
+     -v tuwunel-db:/var/lib/tuwunel \
+     -v ./tuwunel/tuwunel.toml:/etc/tuwunel.toml:ro \
+     -e TUWUNEL_CONFIG=/etc/tuwunel.toml \
+     ghcr.io/hexay/tuwunel-synapse-import:latest
+   ```
+
+   Tuwunel listens on the address and port Synapse had, so the reverse proxy
+   needs no change.
+
+These messages are harmless here:
+
+- `You are detected using Docker with a loopback/localhost listening address`:
+  with the host's network, `localhost` is what the reverse proxy connects to.
+- `Config parameter "synapse_db" is unknown`: see
+  [below](#synapse-in-docker).
+
+To use a Docker network instead, set `address = ["0.0.0.0"]` and publish the
+port with `-p 127.0.0.1:8008:8008`. `localhost` then means the container
+itself, so bridges, LDAP and mail servers on the host need another address.
+
+### Synapse in Docker
 
 Run every step in this image, with Synapse's data directory mounted where
 Synapse's container had it. The Synapse image keeps `homeserver.yaml`, the
@@ -86,7 +163,8 @@ signing key and the media store under `/data`, so the paths in
    ```text
    docker run -d --network <network> -v tuwunel-db:/var/lib/tuwunel \
      -v ./tuwunel/tuwunel.toml:/etc/tuwunel.toml:ro -v /srv/synapse:/data:ro \
-     -p 8008:8008 <image> -c /etc/tuwunel.toml
+     -e TUWUNEL_CONFIG=/etc/tuwunel.toml --stop-timeout 1800 \
+     -p 8008:8008 <image>
    ```
 
    `/data` stays mounted because `signing_key_path` points at Synapse's key
@@ -94,8 +172,64 @@ signing key and the media store under `/data`, so the paths in
    in the database. After that you can remove `signing_key_path` and the
    mount.
 
-This recipe has been tested end to end with builds of this repository:
-import, serve, then check accounts, rooms, media and user data from a client.
+   Set the config with `TUWUNEL_CONFIG`, not `-c`: the image's health check
+   reads only the variable, and reports the container as unhealthy without it.
+
+### Building the image yourself
+
+From this repository:
+
+```text
+docker build -f docker/Dockerfile.synapse-import -t tuwunel-synapse-import .
+```
+
+Other ways to build it:
+
+- With the repository's bake files:
+
+  ```text
+  feat_set=default cargo_features_always=direct_tls,synapse_import \
+    cargo_profile=release docker/bake.sh docker
+  ```
+
+  The resulting tag still says `default`, so retag it. See
+  [docker/README.md](https://github.com/matrix-construct/tuwunel/tree/main/docker)
+  for the builder setup. Don't use `feat_set=all`: it also turns on
+  development features (`tokio_console`, `perf_measurements`,
+  `jemalloc_prof`).
+- Or run `cargo build --release --features synapse_import` and copy
+  `target/release/tuwunel` into an image based on the build host's
+  distribution. The binary links glibc, libstdc++ and liburing, so install
+  `liburing2` in the image as well. Use `ENTRYPOINT ["tuwunel"]`, like the
+  published image.
+
+## Serving with the official image
+
+The official `jevolk/tuwunel:main` image can serve an imported database.
+Don't use v2.1.1 (`latest`) or older: they refuse all Synapse passwords.
+Until upstream has the rest of the import's support, these differ from this
+repository's image:
+
+| Imported data | On the official `main` image |
+|---|---|
+| Synapse passwords | Work |
+| MAS passwords hashed with a `secret` | Refused until the user resets the password |
+| Sessions that use refresh tokens | Logged out once their access token expires |
+| Rooms of version 1 or 2 | Unusable: most history is missing and sending fails |
+| Events waiting for a bridge | Not delivered |
+
+If Synapse had a password `pepper`, the official image reads it only here:
+
+```toml
+[global.authentication]
+imported_bcrypt_pepper = "<Synapse's password_config.pepper>"
+```
+
+Configs translated by v2.1.0-synapse.2 or older have that line under
+`[global]`. Move it, or logins with imported passwords fail.
+
+You can switch back to this repository's image: it accepts the remaining
+imported passwords and refresh tokens, and shows the old rooms in full again.
 
 ## matrix-docker-ansible-deploy
 
@@ -134,7 +268,8 @@ Unix socket.
    Carry the results into the playbook's variables:
    - `matrix_tuwunel_config_identity_providers` for each identity provider.
    - `matrix_tuwunel_environment_variables_extension` for settings the role
-     has no variable for, such as `TUWUNEL_IMPORTED_BCRYPT_PEPPER=<pepper>`,
+     has no variable for, such as
+     `TUWUNEL_AUTHENTICATION__IMPORTED_BCRYPT_PEPPER=<pepper>`,
      `TUWUNEL_TRUSTED_SERVERS=[...]`, and the `bundle_*` settings under
      [Settings that keep Synapse's behaviour](synapse-import-config.md#settings-that-keep-synapses-behaviour).
 

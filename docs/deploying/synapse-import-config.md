@@ -45,7 +45,7 @@ It translates:
 
 | Synapse | Tuwunel |
 |---|---|
-| `server_name`, `signing_key_path`, `password_config.pepper` | The same values (the pepper as `imported_bcrypt_pepper`) |
+| `server_name`, `signing_key_path`, `password_config.pepper` | The same values (the pepper as `authentication.imported_bcrypt_pepper`) |
 | HTTP listeners serving `client` or `federation` | `port` and `address` |
 | `x_forwarded` on every such listener | `ip_source = "rightmost_x_forwarded_for"`. If only some listeners had it, `ip_source` stays unset with a comment: Tuwunel has one `ip_source` for every port, so it would trust the header from clients that reach a port directly |
 | `public_baseurl`, `serve_server_wellknown` | `well_known.client`, `well_known.server` |

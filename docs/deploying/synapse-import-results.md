@@ -309,10 +309,9 @@ Synapse deleted since the shadow are gone.
   doesn't support logging in with an email address.
 
 If password logins fail while existing sessions keep working, the server is
-running an official Tuwunel image, which can't check imported passwords yet.
-Serve with this repository's build instead (see
-[Docker](synapse-import-docker.md#docker)). Passwords then work again,
-except for users who already reset theirs.
+running an official Tuwunel image that is too old, or that can't find
+Synapse's password `pepper`. See
+[Serving with the official image](synapse-import-docker.md#serving-with-the-official-image).
 
 ## Differences clients may notice
 

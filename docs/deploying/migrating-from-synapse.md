@@ -17,7 +17,7 @@ This page is the runbook. The details are on these pages:
 |---|---|
 | [Configuration](synapse-import-config.md) | Translating `homeserver.yaml`, settings that don't carry over, every refusal and warning and what to do |
 | [Planning the cutover](synapse-import-planning.md) | Measured import times, media and S3, SQLite, Synapse workers |
-| [Docker and matrix-docker-ansible-deploy](synapse-import-docker.md) | Building an image with the import, running it as a one-shot container, migrating an MDAD host |
+| [Docker and matrix-docker-ansible-deploy](synapse-import-docker.md) | Importing with Docker, from a Synapse on the host or in Docker; the official image; migrating an MDAD host |
 | [After the import](synapse-import-results.md) | Verification, what stays behind, differences clients may notice |
 | [Rolling back to Synapse](rolling-back-to-synapse.md) | Going back after Tuwunel has served |
 
@@ -28,13 +28,12 @@ This page is the runbook. The details are on these pages:
 - Synapse's database on PostgreSQL or SQLite. MAS's database is always
   PostgreSQL. For TLS to PostgreSQL, see
   [Configuration](synapse-import-config.md#postgresql-tls).
-- Tuwunel from this repository, for the import and for serving afterwards:
-  the image `ghcr.io/hexay/tuwunel-synapse-import` (see
+- Tuwunel from this repository, for the import and preferably for serving
+  afterwards: the image `ghcr.io/hexay/tuwunel-synapse-import` (see
   [Docker](synapse-import-docker.md#docker)), or `cargo build --release
-  --features synapse_import`. Serving needs a build of this repository, with
-  or without the feature. The official Tuwunel images can't check imported
-  passwords until the importer is merged upstream: password logins fail
-  while existing sessions keep working.
+  --features synapse_import`. The official `main` image can serve an imported
+  database too, with some gaps: see
+  [Serving with the official image](synapse-import-docker.md#serving-with-the-official-image).
 - Direct access to Synapse's database. A hosted Synapse without it can't use
   this import. For that case,
   [synapse-tuwunel-migration](https://github.com/underhax/synapse-tuwunel-migration)

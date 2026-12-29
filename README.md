@@ -18,11 +18,13 @@
 
 ### Migrating from Synapse
 
-Use this repository's build for the import **and** for serving afterwards:
-the image `ghcr.io/hexay/tuwunel-synapse-import:latest` (a drop-in for the
-official one), or `cargo build --release --features synapse_import`. The
-official tuwunel images can't check imported passwords yet, so password logins
-fail on them until users reset their passwords.
+Import with this repository's build: the image
+`ghcr.io/hexay/tuwunel-synapse-import:latest` (a drop-in for the official
+one), or `cargo build --release --features synapse_import`. Keep serving with
+it for full support of imported data. The official `jevolk/tuwunel:main` image
+now accepts Synapse passwords too, but v2.1.1 (`latest`) doesn't. See
+[what differs](docs/deploying/synapse-import-docker.md#serving-with-the-official-image)
+before you switch.
 
 Already running tuwunel? Change only the image:
 
@@ -32,7 +34,7 @@ Already running tuwunel? Change only the image:
 | Podman Quadlet | `Image=ghcr.io/hexay/tuwunel-synapse-import:latest` |
 | matrix-docker-ansible-deploy | `matrix_tuwunel_container_image: ghcr.io/hexay/tuwunel-synapse-import:latest` |
 
-Pin a release tag such as `:v2.1.0-synapse.1` instead of `:latest` to stay on
+Pin a release tag such as `:v2.1.0-synapse.2` instead of `:latest` to stay on
 one version. Without Docker, use the binary attached to each
 [release](https://github.com/Hexay/tuwunel-synapse-import/releases).
 
@@ -51,8 +53,12 @@ tuwunel -c tuwunel.toml --import-synapse homeserver.yaml \
   --synapse-db postgresql://synapse@localhost/synapse \
   --import-report report.json --import-verify --import-verify-report verify.json
 
-# 4. Start this same build of tuwunel and point the reverse proxy at it
+# 4. Start tuwunel and point the reverse proxy at it
 ```
+
+With Docker, follow the steps for
+[Synapse installed on the host](docs/deploying/synapse-import-docker.md#synapse-on-the-host)
+or [Synapse in Docker](docs/deploying/synapse-import-docker.md#synapse-in-docker).
 
 For SQLite, pass `--synapse-db /path/to/homeserver.db`. For large servers,
 `--import-shadow` while Synapse runs then `--import-delta` at cutover keeps
