@@ -69,7 +69,7 @@ fn identity(out: &mut Out<'_>) {
 		.and_then(string);
 
 	if let Some(pepper) = pepper {
-		out.set("global", "imported_bcrypt_pepper", pepper);
+		out.set("global.authentication", "imported_bcrypt_pepper", pepper);
 	}
 
 	if let Some(version) = out.take("default_room_version").and_then(string) {

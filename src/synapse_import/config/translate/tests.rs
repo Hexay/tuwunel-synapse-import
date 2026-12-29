@@ -30,6 +30,23 @@ fn a_minimal_config_gets_synapse_defaults() {
 }
 
 #[test]
+fn the_pepper_goes_where_official_tuwunel_reads_it() {
+	let (text, table) = translated("password_config:\n  pepper: secret-pepper\n");
+	let authentication = &table["global"]["authentication"];
+	assert_eq!(
+		authentication["imported_bcrypt_pepper"].as_str(),
+		Some("secret-pepper"),
+		"{text}"
+	);
+	assert!(
+		table["global"]
+			.get("imported_bcrypt_pepper")
+			.is_none(),
+		"{text}"
+	);
+}
+
+#[test]
 fn listeners_discovery_and_federation_policy() {
 	let (_, table) = translated(
 		"server_name: example.com\npublic_baseurl: https://matrix.example.com/\n\
